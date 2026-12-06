@@ -2036,8 +2036,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     skyMat.uniforms.mid.value.set(T.mid); skyMat.uniforms.sglow.value.set(T.skyGlow);
     scene.fog.color.set(T.hor); scene.fog.near = T.fogNear; scene.fog.far = T.fogFar;
     if (mapId === 'metro') {
-      const hz = new THREE.Color(T.hor).lerp(new THREE.Color(MET_HAZE[id]), id === 'night' ? 0.55 : 0.45);
-      scene.fog.color.copy(hz); scene.fog.near = T.fogNear * 0.5;
+      const hz = new THREE.Color(T.hor).lerp(new THREE.Color(MET_HAZE[id]), id === 'night' ? 0.4 : 0.38);
+      scene.fog.color.copy(hz); scene.fog.near = T.fogNear * 0.75;
       skyMat.uniforms.hor.value.copy(hz);
     }
     hemi.color.set(T.hemiSky); hemi.groundColor.set(T.hemiGround); hemi.intensity = T.hemiI;
@@ -2278,7 +2278,17 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         float wmix = mix(dens * face, win, near);
         float nearL = 1.0 - smoothstep(250.0, 650.0, vWDist);   // 밤 불빛 무늬는 유리도 일반 빌딩과 같은 거리까지
         float winL = isGlass > 0.5 ? face * step(0.12, fract(hc / 4.5)) * step(0.18, fract(vWPos.y / 3.6)) : win;
-        float lit = mix(uLit * face * 0.42, winL * step(1.0 - uLit, rnd), nearL);
+        // 멀리: 창 한 칸 대신 건물마다 · 두 층 띠마다 켜진 정도가 다름 (깜빡임 없는 굵은 무늬)
+        float bR = fract(sin(dot(floor(vWPos.xz / 50.0), vec2(17.31, 91.17))) * 43758.5);
+        float bandR = fract(sin(floor(vWPos.y / 7.2) * 37.7 + bR * 113.0) * 43758.5);
+        float farLit = uLit * face * (0.12 + 0.88 * step(0.42, bandR)) * mix(0.4, 0.95, bR);
+        // 중간 거리: 9 m × 한 층 칸마다 켜짐/꺼짐 + 층 사이 어두운 줄 (멀어지면 띠 무늬로 넘어감)
+        float midN = 1.0 - smoothstep(900.0, 1700.0, vWDist);
+        float mR = fract(sin(dot(vec2(floor(hc / 9.0), floor(vWPos.y / 3.6)) + bR * 71.0, vec2(12.99, 78.23))) * 43758.5);
+        float midLit = uLit * face * step(1.0 - mix(0.3, 0.75, bR), mR) * mix(1.0, step(0.3, fract(vWPos.y / 3.6)), 1.0 - smoothstep(500.0, 1000.0, vWDist)) * 0.8;
+        farLit = mix(farLit, midLit, midN);
+        float lit = mix(farLit, winL * step(1.0 - uLit, rnd), nearL);
+        vec3 tint = fract(bR * 7.0) < 0.45 ? vec3(0.82, 0.95, 1.25) : vec3(1.1, 0.95, 0.78);   // 사무실은 흰빛, 집은 주황빛
         vec3 base = diffuseColor.rgb;
         vec3 wcol = uWinDay;
         vec3 N = normalize(vWNormal), V = normalize(uCam - vWPos), R = reflect(-V, N);
@@ -2304,7 +2314,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         vec3 shopC = mix(mix(vec3(0.12, 0.14, 0.17), scol * 0.75, canopy), base * 0.9, pillar);
         diffuseColor.rgb = mix(diffuseColor.rgb, shopC, shop);
         totalEmissiveRadiance += shop * (1.0 - pillar) * uLit * mix(vec3(1.0, 0.86, 0.62) * step(0.2, rs) * 1.1, scol * 1.6, canopy);
-        totalEmissiveRadiance += uWinNight * lit;
+        totalEmissiveRadiance += uWinNight * lit * tint;
         // 바닥 그늘: 땅에서 16 m까지 점점 밝아짐
         diffuseColor.rgb *= mix(1.0, mix(0.58, 1.0, smoothstep(0.0, 16.0, vRel)), step(0.5, gnd) * wall * bld);
         #else
