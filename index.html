@@ -668,9 +668,10 @@ const startGame = () => {
     ? { ...PERF_HIGH, fps: 30, res: 1.25, blur: false, shadow: 'off', trees: 700, clouds: 0.5, logDepth: false, aa: false }
     : { ...PERF_HIGH };
   const PERF_ECO = { ...PERF_REC, fps: 30, res: 1.0, idle: true, blur: false, shadow: 'off', trees: 700, clouds: 0, logDepth: false, aa: false };
-  const perf = { view: 'base', ...PERF_REC };   // view(시야: 안개가 다 덮는 거리)는 성능 프리셋과 별개인 취향 설정
+  const perf = { view: 'near', ...PERF_REC };   // view(시야: 안개가 다 덮는 거리)는 성능 프리셋과 별개인 취향 설정
   try { Object.assign(perf, JSON.parse(localStorage.getItem('islandHopperPerf') || '{}')); } catch (_) {}
   delete perf.fog;   // 예전 '먼 거리 안개' 설정은 '시야'로 바뀜
+  if (perf.view !== 'far') perf.view = 'near';
   const perfBoot = { logDepth: perf.logDepth, aa: perf.aa };   // 렌더러를 만들 때만 정해지는 값
   const renderer = new THREE.WebGLRenderer({
     canvas: $('c'),
@@ -2028,9 +2029,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   let tod = 'day';
   try { const s = localStorage.getItem('islandHopperTime'); if (TIMES[s]) tod = s; } catch (_) {}
   let todPref = tod;   // 무한 비행에서 고른 시간대 (미션은 미션마다 정해진 시간대)
-  // 시야 설정: 안개가 다 덮는 거리 가까이 2 km · 기본값 2.5 km · 멀리 3 km (안개 시작 거리는 시간대마다의 비율 그대로)
-  const VIEW_D = { near: 2000, base: 2500, far: 3000 };
-  const fogNF = T => { const D = VIEW_D[perf.view] || VIEW_D.base; return [T.fogNear / T.fogFar * D, D]; };
+  // 시야 설정: 가까이 = 시간대 · 기기별 원래 안개 거리, 멀리 = 1.5배. 강변 도시는 가까이 2 km · 멀리 2.5 km (안개 시작 거리는 시간대 비율 그대로)
+  const fogNF = T => {
+    if (mapId === 'metro') { const D = perf.view === 'far' ? 2500 : 2000; return [T.fogNear / T.fogFar * D, D]; }
+    const k = perf.view === 'far' ? 1.5 : 1; return [T.fogNear * k, T.fogFar * k];
+  };
   function applyTime(id, save = true) {
     tod = id;
     if (save) todPref = id;
@@ -9781,6 +9784,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     p.pos.y = Math.max(p.pos.y, solidAt(p.pos.x, p.pos.z) + 80, id === 'city' ? 340 : 0);
     document.querySelectorAll('.opt[data-map]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.map === id)));
     loadBest();
+    applyTime(tod, false);   // 강변 도시는 시야(안개) 거리가 다름
   }
   document.querySelectorAll('.opt[data-map]').forEach(b => b.addEventListener('click', () => selectMap(b.dataset.map)));
   {
@@ -9894,7 +9898,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     { k: 'blur', name: '버튼 흐림 효과', desc: '계기 · 버튼 뒤 배경을 흐리게', o: [[true, '켜기'], [false, '끄기']] },
     { k: 'shadow', name: '그림자', desc: '바다 그림자만 빼거나 모두 끄기', o: [['all', '전체'], ['nowater', '바다 제외'], ['off', '끄기']] },
     { k: 'trees', name: '숲 표시 거리', desc: '섬 맵의 나무가 보이는 거리', o: [[700, '700 m'], [1000, '1 km'], [1400, '1.4 km']] },
-    { k: 'view', name: '시야', desc: '안개가 다 덮는 거리 · 멀수록 섬 맵 · 무한 맵의 지형을 더 많이 그림', o: [['near', '가까이 2 km'], ['base', '기본값 2.5 km'], ['far', '멀리 3 km']] },
+    { k: 'view', name: '시야', desc: '멀리 = 안개 거리 1.5배 (강변 도시는 2 → 2.5 km) · 멀리 볼수록 더 많이 그려 무거워짐', o: [['near', '가까이'], ['far', '멀리']] },
     { k: 'clouds', name: '구름', desc: '겹쳐 그리는 구름의 양', o: [[1, '전부'], [0.5, '절반'], [0, '없음']] },
     { k: 'logDepth', name: '정밀 깊이 버퍼 (로그)', desc: '끄면 가벼워지지만 해안선이 깜빡일 수 있음 · 다시 불러오기 필요', o: [[true, '켜기'], [false, '끄기']] },
     { k: 'aa', name: '계단 현상 제거', desc: '끄면 가벼워지지만 나무 · 테두리가 거칠어짐 · 다시 불러오기 필요', o: [[true, '켜기'], [false, '끄기']] },
