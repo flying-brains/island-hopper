@@ -668,7 +668,7 @@ const startGame = () => {
     ? { ...PERF_HIGH, fps: 30, res: 1.25, blur: false, shadow: 'off', trees: 700, clouds: 0.5, logDepth: false, aa: false }
     : { ...PERF_HIGH };
   const PERF_ECO = { ...PERF_REC, fps: 30, res: 1.0, idle: true, blur: false, shadow: 'off', trees: 700, clouds: 0, logDepth: false, aa: false };
-  const perf = { ...PERF_REC };
+  const perf = { fog: 'base', ...PERF_REC };   // fog(먼 거리 안개)는 성능 프리셋과 별개인 취향 설정
   try { Object.assign(perf, JSON.parse(localStorage.getItem('islandHopperPerf') || '{}')); } catch (_) {}
   const perfBoot = { logDepth: perf.logDepth, aa: perf.aa };   // 렌더러를 만들 때만 정해지는 값
   const renderer = new THREE.WebGLRenderer({
@@ -2027,6 +2027,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   let tod = 'day';
   try { const s = localStorage.getItem('islandHopperTime'); if (TIMES[s]) tod = s; } catch (_) {}
   let todPref = tod;   // 무한 비행에서 고른 시간대 (미션은 미션마다 정해진 시간대)
+  // 먼 거리 안개 설정: 기본값 · 멀리(약 2배 거리) · 끄기(화면 끝 근처에서만 살짝)
+  const fogNF = T => perf.fog === 'off' ? [4200, 5900] : perf.fog === 'far' ? [T.fogNear * 2, Math.min(5600, T.fogFar * 1.8)] : [T.fogNear, T.fogFar];
   function applyTime(id, save = true) {
     tod = id;
     if (save) todPref = id;
@@ -2034,7 +2036,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     skyMat.uniforms.top.value.set(T.top);
     skyMat.uniforms.hor.value.set(T.hor);
     skyMat.uniforms.mid.value.set(T.mid); skyMat.uniforms.sglow.value.set(T.skyGlow);
-    scene.fog.color.set(T.hor); scene.fog.near = T.fogNear; scene.fog.far = T.fogFar;
+    const [fN, fF] = fogNF(T);
+    scene.fog.color.set(T.hor); scene.fog.near = fN; scene.fog.far = fF;
     hemi.color.set(T.hemiSky); hemi.groundColor.set(T.hemiGround); hemi.intensity = T.hemiI;
     sun.color.set(T.sun); sun.intensity = T.sunI;
     paintEnv(T);
@@ -2045,10 +2048,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     puffU.tint.value.set(T.hemiSky).multiplyScalar(Math.min(1, T.hemiI + T.sunI * 0.5));   // 연기 밝기를 시간대 빛에 맞춤
     const cu = clouds.mat.uniforms;
     cu.colTop.value.set(T.cloudTop); cu.colBot.value.set(T.cloudBot); cu.opacity.value = T.cloudO;
-    cu.fogColor.value.copy(scene.fog.color); cu.fogNear.value = scene.fog.near; cu.fogFar.value = T.fogFar;
+    cu.fogColor.value.copy(scene.fog.color); cu.fogNear.value = fN; cu.fogFar.value = fF;
     // 숲 빌보드는 조명을 받지 않으므로 위를 향한 면이 받는 빛(하늘 + 햇빛)을 직접 넣어 줌
     treeU.light.value.set(T.hemiSky).multiplyScalar(T.hemiI).add(new THREE.Color(T.sun).multiplyScalar(T.sunI * 0.75));
-    treeU.fogColor.value.set(T.hor); treeU.fogNear.value = T.fogNear; treeU.fogFar.value = T.fogFar;
+    treeU.fogColor.value.set(T.hor); treeU.fogNear.value = fN; treeU.fogFar.value = fF;
     stars.visible = T.stars;
     gulls.mesh.visible = !T.stars;   // 갈매기는 낮·석양에만
     disc.material.color.set(T.disc); disc.scale.setScalar(T.discR);
@@ -7050,7 +7053,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const T = TIMES[tod];
     smokeC.set(tod === 'night' ? 0x2b2018 : 0x7c6e60);
     fogC0.set(T.hor).lerp(smokeC, Math.min(1, s * 1.2));
-    const near = T.fogNear + (20 - T.fogNear) * s, far = T.fogFar + (230 - T.fogFar) * s;
+    const [fN, fF] = fogNF(T), near = fN + (20 - fN) * s, far = fF + (230 - fF) * s;
     scene.fog.color.copy(fogC0); scene.fog.near = near; scene.fog.far = far;
     const cu = clouds.mat.uniforms; cu.fogColor.value.copy(fogC0); cu.fogNear.value = near; cu.fogFar.value = far;
     treeU.fogColor.value.copy(fogC0); treeU.fogNear.value = near; treeU.fogFar.value = Math.max(far, 260);
@@ -9889,6 +9892,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     { k: 'blur', name: '버튼 흐림 효과', desc: '계기 · 버튼 뒤 배경을 흐리게', o: [[true, '켜기'], [false, '끄기']] },
     { k: 'shadow', name: '그림자', desc: '바다 그림자만 빼거나 모두 끄기', o: [['all', '전체'], ['nowater', '바다 제외'], ['off', '끄기']] },
     { k: 'trees', name: '숲 표시 거리', desc: '섬 맵의 나무가 보이는 거리', o: [[700, '700 m'], [1000, '1 km'], [1400, '1.4 km']] },
+    { k: 'fog', name: '먼 거리 안개', desc: '멀리 있는 지형 · 건물을 흐리게 가리는 정도 (성능 영향 거의 없음)', o: [['base', '기본값'], ['far', '멀리'], ['off', '끄기']] },
     { k: 'clouds', name: '구름', desc: '겹쳐 그리는 구름의 양', o: [[1, '전부'], [0.5, '절반'], [0, '없음']] },
     { k: 'logDepth', name: '정밀 깊이 버퍼 (로그)', desc: '끄면 가벼워지지만 해안선이 깜빡일 수 있음 · 다시 불러오기 필요', o: [[true, '켜기'], [false, '끄기']] },
     { k: 'aa', name: '계단 현상 제거', desc: '끄면 가벼워지지만 나무 · 테두리가 거칠어짐 · 다시 불러오기 필요', o: [[true, '켜기'], [false, '끄기']] },
@@ -9903,9 +9907,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     clouds.setLevel(perf.clouds);
     document.querySelectorAll('#setList .opt[data-k]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(perf[b.dataset.k]))));   // 소리 버튼(data-ak)은 건드리지 않음
     for (const [id, P] of [['high', PERF_HIGH], ['rec', PERF_REC], ['eco', PERF_ECO]])
-      document.querySelector(`.opt[data-preset="${id}"]`).setAttribute('aria-pressed', String(SET_DEF.every(d => P[d.k] === perf[d.k])));
+      document.querySelector(`.opt[data-preset="${id}"]`).setAttribute('aria-pressed', String(SET_DEF.every(d => d.k === 'fog' || P[d.k] === perf[d.k])));
     $('reloadNote').hidden = perf.logDepth === perfBoot.logDepth && perf.aa === perfBoot.aa;
+    if (perf.fog !== fogApplied) { fogApplied = perf.fog; applyTime(tod, false); }
   }
+  let fogApplied = perf.fog;
   const savePerf = () => { try { localStorage.setItem('islandHopperPerf', JSON.stringify(perf)); } catch (_) {} };
   for (const d of SET_DEF) {
     const row = document.createElement('div'); row.className = 'setRow';
