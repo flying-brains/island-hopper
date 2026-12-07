@@ -4849,7 +4849,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   // 매 프레임: 시야(안개 거리) 안의 빈 자리는 가까운 순서로 조각을 만들고(프레임당 몇 ms까지), 멀어진 조각은 지움
   function updateEndless(cam, budget = EW.budget) {
     if (!EW.group.visible) return;
-    const far = scene.fog.far + 150, CW = EW.CW, R = Math.ceil(far / CW) + 1;
+    const far = Math.min(scene.fog.far, 3000) + 150, CW = EW.CW, R = Math.ceil(far / CW) + 1;   // 안개를 멀리 · 끄기로 해도 지형은 3 km까지만 만듦 (실시간 생성 부담)
     const ccx = Math.floor(cam.x / CW), ccz = Math.floor(cam.z / CW), need = [];
     for (let cj = ccz - R; cj <= ccz + R; cj++) for (let ci = ccx - R; ci <= ccx + R; ci++) {
       const x0 = ci * CW, z0 = cj * CW;
