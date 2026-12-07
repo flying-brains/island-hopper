@@ -9901,7 +9901,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     waterMat.needsUpdate = true;
     TREE_FAR = perf.trees; treeU.treeFar.value = perf.trees;
     clouds.setLevel(perf.clouds);
-    document.querySelectorAll('#setList .opt').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(perf[b.dataset.k]))));
+    document.querySelectorAll('#setList .opt[data-k]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(perf[b.dataset.k]))));   // 소리 버튼(data-ak)은 건드리지 않음
     for (const [id, P] of [['high', PERF_HIGH], ['rec', PERF_REC], ['eco', PERF_ECO]])
       document.querySelector(`.opt[data-preset="${id}"]`).setAttribute('aria-pressed', String(SET_DEF.every(d => P[d.k] === perf[d.k])));
     $('reloadNote').hidden = perf.logDepth === perfBoot.logDepth && perf.aa === perfBoot.aa;
