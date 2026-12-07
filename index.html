@@ -2035,11 +2035,6 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     skyMat.uniforms.hor.value.set(T.hor);
     skyMat.uniforms.mid.value.set(T.mid); skyMat.uniforms.sglow.value.set(T.skyGlow);
     scene.fog.color.set(T.hor); scene.fog.near = T.fogNear; scene.fog.far = T.fogFar;
-    if (mapId === 'metro') {
-      const hz = new THREE.Color(T.hor).lerp(new THREE.Color(MET_HAZE[id]), id === 'night' ? 0.4 : 0.38);
-      scene.fog.color.copy(hz); scene.fog.near = T.fogNear * 0.75;
-      skyMat.uniforms.hor.value.copy(hz);
-    }
     hemi.color.set(T.hemiSky); hemi.groundColor.set(T.hemiGround); hemi.intensity = T.hemiI;
     sun.color.set(T.sun); sun.intensity = T.sunI;
     paintEnv(T);
@@ -2466,7 +2461,6 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   // ---------- 강변 도시 (자유 탐험 맵): 남북으로 굽이치는 넓은 강 + 양쪽 빌딩숲, 바깥은 산 ----------
   // s = 강가에서 잰 거리 (음수 = 물 쪽). 단면: 강바닥 -9 m → 호안 → 둔치 공원 1.6 m (0~60) → 제방 비탈 → 강변도로 · 시가지 6 m (78~)
   const MET_RIVER = { deep: new THREE.Color(0x1c3c3e), shallow: new THREE.Color(0x4a7468) };
-  const MET_HAZE = { day: 0xc2cad2, sunset: 0xd8937a, night: 0x3e3a4a };   // 도시 연무 색 (밤은 빛 공해로 지평선이 밝음)
   const metCarT = { value: 0 };                                             // 시가지 차량 시간 (GPU에서 위치 계산)
   const metV2 = new THREE.Vector2();
   const MET = { out: 3000, land: 6, pitch: 110, street: 30, setback: 5, R: 2700, ext: 5200 };
