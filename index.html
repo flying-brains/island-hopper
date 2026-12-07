@@ -49,7 +49,7 @@
   .musItem small { opacity: .72; font-weight: 500; font-size: 12px; white-space: nowrap; }
   .musItem.on { background: rgba(255,201,74,.32); box-shadow: inset 0 0 0 1px #ffc94a; }
   .musGrp { font-size: 12px; opacity: .65; margin: 8px 4px 4px; }
-  body.autoUI .hud, body.autoUI #topRight, body.autoUI #pointer, body.autoUI .flight, body.autoUI #boostWrap, body.autoUI .touch, body.autoUI #hint, body.autoUI #tut, body.autoUI #marks, body.autoUI #radio, body.autoUI #musPanel, body.autoUI #achToast, body.autoUI #reticle { display: none !important; }
+  body.autoUI .hud, body.autoUI #topRight, body.autoUI #pointer, body.autoUI .flight, body.autoUI #boostWrap, body.autoUI .touch, body.autoUI #hint, body.autoUI #tut, body.autoUI #marks, body.autoUI #radio, body.autoUI #musPanel, body.autoUI #achToast, body.autoUI #reticle, body.autoUI #stickZone, body.autoUI #stick2Zone { display: none !important; }
   .pick.three { grid-template-columns: repeat(3, 1fr); }
   .pick.four { grid-template-columns: repeat(4, 1fr); }
   .pick.five { grid-template-columns: repeat(5, 1fr); gap: 6px; }
@@ -9676,6 +9676,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (autoUiT > 0) { autoUiT -= dt; if (autoUiT <= 0) autoUI(false); }
   }
   autoBtn.addEventListener('click', () => { if (autoOn) autoStop(); else autoStart(); });
+  for (const id of ['stickZone', 'stick2Zone']) $(id).addEventListener('pointerdown', () => autoStop());   // 메뉴가 보일 때 스틱을 잡으면 직접 조종으로
   // 자동비행 중 화면을 누르면 메뉴가 6초 동안 보임 (메뉴를 만지는 동안은 계속)
   addEventListener('pointerdown', () => { if (autoOn) autoUI(true); }, true);
 
