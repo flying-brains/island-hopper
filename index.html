@@ -408,6 +408,7 @@
     <p>맵을 선택하세요.</p>
     <button class="ghost big" id="endlessBtn">무한 비행 <small style="font-size:14px;opacity:.75;font-weight:600">끝없이 이어지는 섬</small></button>
     <button class="ghost big" id="metroBtn">강변 도시 <small style="font-size:14px;opacity:.75;font-weight:600">큰 강과 빌딩숲 탐험</small></button>
+    <button class="ghost big" id="metroRndBtn">랜덤 강변 도시 <small style="font-size:14px;opacity:.75;font-weight:600">누를 때마다 새 강 · 다리 · 랜드마크</small></button>
     <div class="btns">
       <button class="ghost" id="fmBack">뒤로</button>
     </div>
@@ -2472,9 +2473,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const metCarT = { value: 0 };                                             // 시가지 차량 시간 (GPU에서 위치 계산)
   const metV2 = new THREE.Vector2();
   const MET = { out: 3000, land: 6, pitch: 110, street: 30, setback: 5, R: 2700, ext: 5200 };
-  const metRc = z => 260 * Math.sin(z / 1300 + 0.6) + 120 * Math.sin(z / 530 + 2);        // 강 중심선 x
-  const metRd = z => 0.2 * Math.cos(z / 1300 + 0.6) + 0.22642 * Math.cos(z / 530 + 2);    // 그 기울기 dx/dz
-  const metHw = z => 150 + 25 * Math.sin(z / 900 + 1);                                    // 강폭의 절반 (250~350 m)
+  const MET_KEYS = Object.keys(MET);
+  const MR0 = { a1: 260, p1: 1300, f1: 0.6, d1: 0.2, a2: 120, p2: 530, f2: 2, d2: 0.22642, w0: 150, wa: 25, pw: 900, fw: 1 };   // 강 모양 (랜덤 도시는 시드로 바꿈)
+  const MR = { ...MR0 };
+  const metRc = z => MR.a1 * Math.sin(z / MR.p1 + MR.f1) + MR.a2 * Math.sin(z / MR.p2 + MR.f2);        // 강 중심선 x
+  const metRd = z => MR.d1 * Math.cos(z / MR.p1 + MR.f1) + MR.d2 * Math.cos(z / MR.p2 + MR.f2);        // 그 기울기 dx/dz
+  const metHw = z => MR.w0 + MR.wa * Math.sin(z / MR.pw + MR.fw);                                     // 강폭의 절반
   const metS = (x, z) => Math.abs(x - metRc(z)) / Math.sqrt(1 + metRd(z) ** 2) - metHw(z);
   const metRiverH = s => s < -45 ? -9 : s < 0 ? -9 + 10.3 * smooth(-45, 0, s) : s < 60 ? 1.3 + 0.3 * smooth(0, 8, s) : 1.6 + 4.4 * smooth(60, 78, s);
   function metHill(x, z) {   // 도시를 둘러싼 산 (반지름 2.85 km부터)
@@ -2597,11 +2601,98 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const metroGroup = new THREE.Group();
   metroGroup.visible = false;
   scene.add(metroGroup);
-  let metBuilt = false;
-  // 처음 고를 때 한 번만 만듦 (다른 맵만 하는 사람은 비용 없음)
-  function metBuild() {
-    if (metBuilt) return;
-    metBuilt = true;
+  let metBuilt = false, metSeed = -1, metSeedWant = 0;
+  // 배치: 강 → 도심 → 다리 → 랜드마크 순서로 자리를 정함 (나머지 블록은 metBuild에서 빌딩이 채움). 시드 0 = 기본 도시
+  function metLayout(seed) {
+    Object.assign(MR, MR0);
+    const P = MET.pitch, kOf = z => Math.sqrt(1 + metRd(z) ** 2), bank = (z, sd, sv) => metRc(z) + sd * (metHw(z) + sv) * kOf(z);
+    const blk = { // 자리(j, 강 쪽 sd)에서 블록 번호 계산 (기본 도시와 같은 식)
+      tw: (j, sd) => ({ j, sd, i: Math.round(bank((j + 0.5) * P, sd, 290) / P - 0.5) }),
+      st: (j, sd) => ({ j, sd, x: Math.round(bank((j + 0.5) * P, sd, 340) / P) * P, z: (j + 0.5) * P }),
+      gt: (j, sd) => ({ j, sd, i: Math.round(bank(j * P, sd, 250) / P - 0.5) }),
+      twin: (j, sd) => { const i = Math.round(bank((j + 0.5) * P, sd, 230) / P - 0.5); return { j, sd, i: sd > 0 ? i : i - 1 }; },
+      tilt: (j, sd) => ({ j, sd, i: Math.round(bank((j + 0.5) * P, sd, 330) / P - 0.5) }),
+    };
+    const supOf = () => { const C = MET_CBD[0]; return { i: Math.floor(C.x / P), j: Math.floor(C.z / P) }; };
+    if (!seed) {
+      MET_CBD[0] = { x: metRc(-700) - metHw(-700) - 720, z: -700, h: 330, r: 560 };
+      MET_CBD[1] = { x: metRc(900) + metHw(900) + 660, z: 900, h: 300, r: 500 };
+      return { ho: 0, brk: [-20, -10, -1, 7, 15, 23], brOrd: [0, 1, 2, 3, 4, 5], isle: -600, wheel: { z: 330, sd: -1 }, dome: { z: -1650, sd: -1 },
+        sup: supOf(), tw: blk.tw(-4, 1), st: blk.st(13, -1), gt: blk.gt(-15, 1), twin: blk.twin(19, 1), tilt: blk.tilt(-17, -1) };
+    }
+    let a = seed >>> 0;
+    const rng = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const U = (lo, hi) => lo + (hi - lo) * rng(), RI = (lo, hi) => Math.min(hi, Math.floor(U(lo, hi + 1))), SD = () => rng() < 0.5 ? -1 : 1;
+    const pick = (f, n = 1500) => { for (let t = 0; t < n; t++) { const v = f(); if (v != null) return v; } return null; };
+    // 1) 강: 굽이 두 개를 섞은 곡선 + 강폭 변화
+    Object.assign(MR, { a1: U(180, 300), p1: U(1000, 1700), f1: U(0, 6.283), a2: U(60, 140), p2: U(420, 700), f2: U(0, 6.283), w0: U(135, 175), wa: U(15, 35), pw: U(700, 1200), fw: U(0, 6.283) });
+    if (MR.a1 / MR.p1 + MR.a2 / MR.p2 > 0.45) MR.a2 = (0.45 - MR.a1 / MR.p1) * MR.p2;   // 너무 꺾이면 다리 · 강변도로가 어색해짐
+    MR.d1 = MR.a1 / MR.p1; MR.d2 = MR.a2 / MR.p2;
+    // 2) 도심 두 곳: 강 양쪽에 하나씩
+    const s0 = SD(), z0 = U(-1700, 1700), z1 = z0 > 0 ? z0 - U(900, 1700) : z0 + U(900, 1700);
+    MET_CBD[0] = { x: metRc(z0) + s0 * (metHw(z0) + U(550, 850)), z: z0, h: U(290, 340), r: U(470, 600) };
+    MET_CBD[1] = { x: metRc(z1) - s0 * (metHw(z1) + U(550, 850)), z: z1, h: U(260, 320), r: U(450, 580) };
+    // 3) 다리 6개: 도로 선 번호 k (간격 6~9 블록), 종류는 섞음 (스폰 지점 z -2500 근처는 비움)
+    const gaps = []; for (let n = 0; n < 5; n++) gaps.push(RI(6, 9));
+    while (gaps.reduce((x, y) => x + y, 0) > 44) { const m = gaps.indexOf(Math.max(...gaps)); gaps[m]--; }
+    let k = -21 + RI(0, 44 - gaps.reduce((x, y) => x + y, 0)); const brk = [k]; for (const g of gaps) brk.push(k += g);
+    const brOrd = [0, 1, 2, 3, 4, 5]; for (let n = 5; n > 0; n--) { const m = RI(0, n); [brOrd[n], brOrd[m]] = [brOrd[m], brOrd[n]]; }
+    const brZ = brk.map(q => q * P), far = (z, d) => brZ.every(b => Math.abs(b - z) > d);
+    // 4) 강 · 둔치 랜드마크: 인공섬 (넓은 곳, 다리와 떨어짐) · 대관람차 · 식물원 (같은 쪽이면 400 m 이상 떨어짐)
+    const isle = pick(() => { const z = U(-2100, 2100); return far(z, 240) && metHw(z) > 140 ? z : null; }) ?? (brZ[2] + brZ[3]) / 2;
+    const wheel = pick(() => { const z = U(-2300, 2300); return far(z, 170) && Math.abs(z - isle) > 260 ? { z, sd: SD() } : null; }) ?? { z: (brZ[3] + brZ[4]) / 2, sd: -1 };
+    const dome = pick(() => { const z = U(-2300, 2300), sd = SD(); return far(z, 170) && Math.abs(z - isle) > 260 && (sd !== wheel.sd || Math.abs(z - wheel.z) > 400) ? { z, sd } : null; }) ?? { z: (brZ[1] + brZ[2]) / 2, sd: -wheel.sd };
+    // 5) 블록 랜드마크: 강변도로에 걸치지 않고, 서로 한 블록 이상 띄움
+    const occ = new Set();
+    const okB = (i, j, loose) => {
+      if (!loose && occ.has(i + ',' + j)) return false;
+      const x0 = i * P, z0b = j * P, cx = x0 + P / 2, cz = z0b + P / 2;
+      if (Math.hypot(cx, cz) > MET.R - 250) return false;
+      return Math.min(metS(x0, z0b), metS(x0 + P, z0b), metS(x0, z0b + P), metS(x0 + P, z0b + P), metS(cx, cz)) > 125;
+    };
+    const take = (cells, loose) => { if (!cells.every(([i, j]) => okB(i, j, loose))) return false; for (const [i, j] of cells) for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) occ.add((i + u) + ',' + (j + v)); return true; };
+    let sup = supOf();
+    for (let r = 0, done = false; r <= 5 && !done; r++) for (let u = -r; u <= r && !done; u++) for (let v = -r; v <= r && !done; v++) {
+      if (Math.max(Math.abs(u), Math.abs(v)) !== r) continue;
+      if (take([[sup.i + u, sup.j + v]])) { sup = { i: sup.i + u, j: sup.j + v }; done = true; }
+    }
+    const place = (mk, cellsOf) => {
+      for (const loose of [false, true]) {
+        const v = pick(() => { const q = mk(RI(-20, 20), SD()); return take(cellsOf(q), loose) ? q : null; });
+        if (v) return v;
+      }
+      return null;
+    };
+    const tw = place(blk.tw, q => { const c = []; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) c.push([q.i + u, q.j + v]); return c; }) || blk.tw(-4, 1);
+    const st = place(blk.st, q => { const n = Math.round(q.x / P), c = []; for (const i of [n - 1, n]) for (let v = -1; v <= 1; v++) c.push([i, q.j + v]); return c; }) || blk.st(13, -1);
+    const gt = place(blk.gt, q => [[q.i, q.j - 1], [q.i, q.j]]) || blk.gt(-15, 1);
+    const twin = place(blk.twin, q => [[q.i, q.j], [q.i + 1, q.j]]) || blk.twin(19, 1);
+    const tilt = place(blk.tilt, q => [[q.i, q.j], [q.i, q.j + 1]]) || blk.tilt(-17, -1);
+    return { ho: 1 + (Math.imul(seed, 2654435761) >>> 0) % 99991, brk, brOrd, isle, wheel, dome, sup, tw, st, gt, twin, tilt };
+  }
+  // 다른 시드로 다시 만들 때: 강변 도시 객체 · 충돌 자료 · 수심 지도를 모두 비움
+  function metClear() {
+    metroGroup.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of ms) {
+        for (const key of ['map', 'alphaMap', 'emissiveMap']) if (m[key]) m[key].dispose();
+        if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) u.value.dispose();
+        m.dispose();
+      }
+    });
+    metroGroup.clear();
+    metLots.clear(); metBr.length = 0; metSolid.length = 0; metBlink.length = 0; metLm.wheel = null; metLm.sph.length = 0; MET_ST = null;
+    for (const key of Object.keys(MET)) if (!MET_KEYS.includes(key)) delete MET[key];
+    if (WTR.metroTex) { WTR.metroTex.dispose(); WTR.metroTex = null; }
+    metNightK = -1;
+  }
+  // 처음 고를 때 만듦 (다른 맵만 하는 사람은 비용 없음). 시드가 바뀌면 지우고 새로 만듦
+  function metBuild(seed = 0) {
+    if (metBuilt && metSeed === seed) return;
+    if (metBuilt) metClear();
+    metBuilt = true; metSeed = seed;
+    const LY = MET.layout = metLayout(seed);
     // 칸 나누기: 빌딩 · 나무 · 차 · 지면을 칸마다 따로 묶어 화면 밖 · 안개 너머 칸은 그리지 않음 (판정은 metUpdate에서 칸 상자로)
     const TS = 700, metTiles = MET.tiles = [];
     const tileSplit = (list, xz, ts = TS) => { const m = new Map(); for (const it of list) { const [x, z] = xz(it); const k = Math.floor(x / ts) + ',' + Math.floor(z / ts); let a = m.get(k); if (!a) m.set(k, a = []); a.push(it); } return [...m.values()]; };
@@ -2633,13 +2724,15 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     gg.computeVertexNormals();
     const gm = new THREE.MeshLambertMaterial({ map: streetTex(MET.pitch, MET.street) });
     // 구역 색: 시가지(도로 텍스처) → 강변도로 → 제방 풀 → 둔치 공원(자전거길 · 산책로) → 호안, 외곽은 들판 · 산 숲
+    const F = v => v.toFixed(5);
+    gm.customProgramCacheKey = () => 'met' + metSeed;
     gm.onBeforeCompile = sh => {
       sh.vertexShader = 'varying vec3 vMW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vMW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = 'varying vec3 vMW;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         float zz = vMW.z;
-        float rc = 260.0 * sin(zz / 1300.0 + 0.6) + 120.0 * sin(zz / 530.0 + 2.0);
-        float rd = 0.2 * cos(zz / 1300.0 + 0.6) + 0.22642 * cos(zz / 530.0 + 2.0);
-        float s = abs(vMW.x - rc) / sqrt(1.0 + rd * rd) - (150.0 + 25.0 * sin(zz / 900.0 + 1.0));
+        float rc = ${F(MR.a1)} * sin(zz / ${F(MR.p1)} + ${F(MR.f1)}) + ${F(MR.a2)} * sin(zz / ${F(MR.p2)} + ${F(MR.f2)});
+        float rd = ${F(MR.d1)} * cos(zz / ${F(MR.p1)} + ${F(MR.f1)}) + ${F(MR.d2)} * cos(zz / ${F(MR.p2)} + ${F(MR.f2)});
+        float s = abs(vMW.x - rc) / sqrt(1.0 + rd * rd) - (${F(MR.w0)} + ${F(MR.wa)} * sin(zz / ${F(MR.pw)} + ${F(MR.fw)}));
         float n1 = fract(sin(dot(floor(vMW.xz / 3.0), vec2(12.9898, 78.233))) * 43758.5453);
         vec3 grass = mix(vec3(0.32, 0.47, 0.22), vec3(0.35, 0.5, 0.24), n1);
         vec3 col = diffuseColor.rgb;
@@ -2681,30 +2774,25 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const pal = [0x9aa0a6, 0xb7b0a2, 0x7e8a96, 0xa38d7a, 0x8c9399, 0xc4c0b8, 0x6f7f8f, 0x9b7f6a, 0xd2cbbd];
     const glass = [0x5f7c98, 0x6d8ca8, 0x506579, 0x7894a6, 0x46596b, 0x8a9aa6];
     const PT = MET.pitch, inner = PT - MET.street, R = Math.ceil(MET.R / PT), L = MET.land;
-    const BRZ = [-20, -10, -1, 7, 15, 23].map(k => k * PT);   // 다리 6개가 놓이는 도로 선 (둔치 시설이 다리 밑을 피하도록 같이 씀)
+    const BRZ = LY.brk.map(k => k * PT);   // 다리 6개가 놓이는 도로 선 (둔치 시설이 다리 밑을 피하도록 같이 씀)
     // 랜드마크 타워: 동쪽 강변에서 290 m 들어간 블록 (둘레 3×3 블록은 공원)
     const kOf = z => Math.sqrt(1 + metRd(z) ** 2);
-    const TW = { j: -4 }; TW.z = (TW.j + 0.5) * PT;
-    TW.i = Math.round((metRc(TW.z) + (metHw(TW.z) + 290) * kOf(TW.z)) / PT - 0.5); TW.x = (TW.i + 0.5) * PT;
+    const TW = { j: LY.tw.j, i: LY.tw.i }; TW.z = (TW.j + 0.5) * PT; TW.x = (TW.i + 0.5) * PT;
     // 스타디움: 서쪽 강변 2×3 블록 광장 (가운데가 도로 선 위)
-    const stz = 13.5 * PT;
-    MET_ST = { x: Math.round((metRc(stz) - (metHw(stz) + 340) * kOf(stz)) / PT) * PT, z: stz, ax: 92, az: 122, lights: [] };
+    MET_ST = { x: LY.st.x, z: LY.st.z, ax: 92, az: 122, lights: [] };
     const padCand = [];
     const aptNums = [], avl = [];   // 아파트 동 번호판 · 항공 장애등 자리
     let aptN = 0;
     const tanksR = [];   // 옥상 물탱크 (낮은 다각형 · 그림자 없음)
     const APC = [0xe9e4d8, 0xdedad0, 0xd8dce0, 0xe6dccb], ACC = [0x3b6aa8, 0x2f8a5a, 0xa8423b, 0xd08a2a, 0x6a4aa0];
     // 관문 빌딩: 동쪽 강변, 동서로 뚫린 구멍(폭 94 m × 높이 150 m) 아래로 도로가 지나감. 두 다리 + 윗부분
-    const GT = { j: -15, lists: [[], []] }; GT.z = GT.j * PT;
-    GT.i = Math.round((metRc(GT.z) + (metHw(GT.z) + 250) * kOf(GT.z)) / PT - 0.5); GT.x = (GT.i + 0.5) * PT;
+    const GT = { j: LY.gt.j, i: LY.gt.i, lists: [[], []] }; GT.z = GT.j * PT; GT.x = (GT.i + 0.5) * PT;
     // 랜드마크 자리: 초고층(서쪽 도심 한가운데) · 쌍둥이 타워(동쪽, 두 블록) · 기울어진 빌딩(서쪽 강변)
     const lmBank = (z, sd, sv) => metRc(z) + sd * (metHw(z) + sv) * kOf(z);
     const LM = {};
-    { const C = MET_CBD[0]; LM.st = { i: Math.floor(C.x / PT), j: Math.floor(C.z / PT) }; }
-    LM.tw = { j: 19 }; LM.tw.i = Math.round(lmBank((LM.tw.j + 0.5) * PT, 1, 230) / PT - 0.5);
-    LM.tl = { j: -17 }; LM.tl.i = Math.round(lmBank((LM.tl.j + 0.5) * PT, -1, 330) / PT - 0.5);
+    LM.st = LY.sup; LM.tw = LY.twin; LM.tl = LY.tilt;
     const lmRes = new Set([LM.st.i + ',' + LM.st.j, LM.tw.i + ',' + LM.tw.j, (LM.tw.i + 1) + ',' + LM.tw.j, LM.tl.i + ',' + LM.tl.j]);
-    const LMP = [{ z: 330, side: -1, half: 75 }, { z: -1650, side: -1, half: 85 }];   // 둔치 랜드마크 (관람차 · 식물원): 시설 · 가로수를 비움
+    const LMP = [{ z: LY.wheel.z, side: LY.wheel.sd, half: 75 }, { z: LY.dome.z, side: LY.dome.sd, half: 85 }];   // 둔치 랜드마크 (관람차 · 식물원): 시설 · 가로수를 비움
     // 광고판: 벽에 붙은 가로 · 세로 간판, 낮은 빌딩 옥상의 간판 (밤엔 빛남)
     const ads = [], adFrames = [];
     const addAd = (mx, mz, w, d, h, seed, list, noRoof) => {
@@ -2748,7 +2836,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       }
       const x0b = i * PT, z0b = j * PT;
       const sm = Math.min(metS(x0b, z0b), metS(x0b + PT, z0b), metS(x0b, z0b + PT), metS(x0b + PT, z0b + PT), metS(cx, cz));
-      const rnd = k => hash(i * 31 + k + 911, j * 17 - k * 7 + 433);
+      const rnd = k => hash(i * 31 + k + 911 + LY.ho, j * 17 - k * 7 + 433);
       const bx0 = x0b + MET.street / 2, bz0 = z0b + MET.street / 2;
       if (sm < 112) {   // 강변도로에 걸친 블록: 빌딩 없이, 도로 바깥쪽 부분만 잔디 · 나무 (16 m 칸 단위)
         const G = 5, cw = inner / G;
@@ -2771,9 +2859,9 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         for (let t = 0; t < 9; t++) trees.push([bx0 + 8 + rnd(10 + t) * (inner - 16), L, bz0 + 8 + rnd(20 + t) * (inner - 16), 0.7 + rnd(30 + t) * 0.6]);
         continue;
       }
-      const zI = Math.floor(i / 3), zJ = Math.floor(j / 3), zn = hash(zI * 7 + 3, zJ * 11 + 5);
+      const zI = Math.floor(i / 3), zJ = Math.floor(j / 3), zn = hash(zI * 7 + 3 + LY.ho, zJ * 11 + 5);
       if (zn < 0.32 && dC > 520 && r > 800 && r < 2550 && sm > 180) {      // 아파트 단지: 남향 판상형 2개 동 + 단지 안 주차장 · 조경
-        const zs = hash(zI * 13 + 1, zJ * 5 + 9);
+        const zs = hash(zI * 13 + 1 + LY.ho, zJ * 5 + 9);
         const col = APC[Math.floor(zs * 4)], acc = ACC[Math.floor(hash(zI + 50, zJ + 70) * 5)];
         const hA = Math.round(14 + zs * 10 + rnd(6) * 4) * 2.9;      // 14~28층
         boxes.push({ x: cx, z: cz, w: inner - 2, d: inner - 2, y: L, h: 0.3, color: 0x6a9a52 });
@@ -2937,7 +3025,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       MET.tilt = { x: T.x, z: T.z };
     }
     // 강 위 인공섬 (강 한가운데, 강을 따라 긴 타원 92 × 216 m)
-    const ISL = MET.isle = { z: -600, a: 46, b: 108 }; ISL.x = metRc(ISL.z); ISL.yaw = Math.atan2(metRd(ISL.z), 1);
+    const ISL = MET.isle = { z: LY.isle, a: 46, b: 108 }; ISL.x = metRc(ISL.z); ISL.yaw = Math.atan2(metRd(ISL.z), 1);
     {
       const tx = Math.sin(ISL.yaw), tz = Math.cos(ISL.yaw), nx = tz, nz = -tx;
       for (let u = -90; u <= 90.1; u += 22.5) { const rad = ISL.a * Math.sqrt(Math.max(0.05, 1 - (u / ISL.b) ** 2)); lmLot({ r: rad, x: ISL.x + tx * u, z: ISL.z + tz * u, top: 1.95 }); }
@@ -2948,7 +3036,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       }
     }
     // 유리돔 식물원 (서쪽 둔치, 세 개)
-    const DOMES = [[-38, 24], [4, 18], [38, 14]].map(([u, r]) => { const z = -1650 + u; return { x: lmBank(z, -1, 31), z, r }; });
+    const DOMES = [[-38, 24], [4, 18], [38, 14]].map(([u, r]) => { const z = LY.dome.z + u; return { x: lmBank(z, LY.dome.sd, 31), z, r }; });
     for (const D of DOMES) {
       for (const [k, f] of [[0.95, 0.31], [0.7, 0.71], [0.4, 0.92]]) lmLot({ r: D.r * k, x: D.x, z: D.z, top: 1.6 + D.r * f });
       for (let t = 0; t < Math.round(D.r / 2.5); t++) { const a = hash(t, D.z | 0) * 6.283, rr = Math.sqrt(hash(t + 9, D.z | 0)) * D.r * 0.62; trees.push([D.x + Math.cos(a) * rr, 1.6, D.z + Math.sin(a) * rr, 0.55 + hash(t, 7) * 0.5]); }
@@ -3077,7 +3165,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const LMU = MET.lmu = [];   // 매 프레임 (시간, 밤 정도, dt)
     for (const a of lmL) lamp(...a);
     {  // 대관람차 (지름 120 m): 서쪽 둔치, 강을 따라 선 바퀴가 3분에 한 바퀴. 바퀴 안쪽으로 통과할 수 있음
-      const z = 330, R = 60, x = lmBank(z, -1, 30), yaw = Math.atan2(metRd(z), 1), hy = 1.6 + 9 + R, SP = 34;
+      const z = LY.wheel.z, R = 60, x = lmBank(z, LY.wheel.sd, 30), yaw = Math.atan2(metRd(z), 1), hy = 1.6 + 9 + R, SP = 34;
       const g = new THREE.Group(); g.position.set(x, hy, z); g.rotation.y = yaw; metroGroup.add(g);
       const rot = new THREE.Group(); g.add(rot);
       const white = new THREE.MeshLambertMaterial({ color: 0xeef0f2 });
@@ -3235,14 +3323,15 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     }
     // 7) 다리 6개: 격자 도로 선(z = 110 m 배수) 위로 강을 건넘. 상판은 둔치 위까지 높게, 강변도로를 넘어 시가지 도로로 내려옴
     {
-      const BRIDGES = [
-        { z: BRZ[0], type: 'girder', H: 16 },
-        { z: BRZ[1], type: 'susp', H: 26 },
-        { z: BRZ[2], type: 'arch', H: 21, col: 0xb8402e },
-        { z: BRZ[3], type: 'stay', H: 24 },
-        { z: BRZ[4], type: 'girder', H: 19 },
-        { z: BRZ[5], type: 'arch', H: 18, col: 0xe6e6e0 },
+      const BTYPES = [
+        { type: 'girder', H: 16 },
+        { type: 'susp', H: 26 },
+        { type: 'arch', H: 21, col: 0xb8402e },
+        { type: 'stay', H: 24 },
+        { type: 'girder', H: 19 },
+        { type: 'arch', H: 18, col: 0xe6e6e0 },
       ];
+      const BRIDGES = LY.brOrd.map((o, n) => Object.assign({ z: BRZ[n] }, BTYPES[o]));
       const bb = [], lines = [], dP = [], dC = [], colT = new THREE.Color(0x3b3d42), colS = new THREE.Color(0x9c9a94), colB = new THREE.Color(0x7d7b76), colY = new THREE.Color(0xe8c84a);
       const dq = (a, b, c, d, cl) => { for (const v of [a, b, c, a, c, d]) { dP.push(...v); dC.push(cl.r, cl.g, cl.b); } };
       const box = (B, x, y0, y1, z, w, d, color, solid = true) => {
@@ -3329,7 +3418,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       ls.frustumCulled = false; metroGroup.add(ls);
     }
     {  // 분수 다리 (다섯째 다리): 상판 양옆에서 강으로 쏟아지는 물줄기. 낮엔 흰 물, 밤엔 무지개 조명
-      const B = metBr.find(b => b.z === BRZ[4]), zE = B.W / 2 + 0.4;
+      const B = metBr.find(b => b.z === BRZ[LY.brOrd.indexOf(4)]), zE = B.W / 2 + 0.4;
       const P = [], A = [];
       const quad = (p0, p1, o0, o1, u0, u1, sd) => {
         const v = [[p0, o0, u0, -1], [p0, o0, u0, 1], [p1, o1, u1, 1], [p0, o0, u0, -1], [p1, o1, u1, 1], [p1, o1, u1, -1]];
@@ -9480,7 +9569,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     endRun();
     $('menu').hidden = true; $('missions').hidden = true; $('playMode').hidden = true; $('freeMaps').hidden = true;
     state = 'menu';
-    if (mapId !== m.map) selectMap(m.map);
+    metSeedWant = m.seed || 0;
+    if (mapId !== m.map || (m.map === 'metro' && metSeed !== metSeedWant)) selectMap(m.map);
     $('bTitle').textContent = m.name;
     $('bDesc').textContent = (briefDaily ? `⚡ 오늘의 도전 「${DAILY_MODS[briefDaily.mod].name}」: ${DAILY_MODS[briefDaily.mod].desc} · 점수 ×${DAILY_MODS[briefDaily.mod].mul}. ` : '')
       + (m.free ? '자유 비행 · ' : m.type === 'rings' ? '링 미션 · ' : m.type === 'fire' ? '산불 진화 · ' : m.type === 'rescue' ? '구조 수송 · ' : m.type === 'drill' ? '헬기 면허 · ' : '전투 미션 · ') + (m.waterStart ? '🛫 물 위에서 이륙 · ' : m.type === 'rescue' || m.type === 'drill' ? '🛫 헬리패드에서 수직 이륙 · ' : takeoffStart(m) ? '🛫 비행장에서 이륙 · ' : '') + (m.land ? '🛬 임무 후 착륙 · ' : '') + (crashLimit(m) ? `💥 추락 ${crashLimit(m)}번까지 재출발 · ` : '') + m.desc;
@@ -9565,7 +9655,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   document.querySelectorAll('.opt[data-plane="trainer"], .opt[data-plane="cl415"], .opt[data-plane="v22"], .opt[data-plane="glider"], .opt[data-plane="md500"]').forEach(b => b.addEventListener('click', () => { if (foesPref && briefM && briefM.free && briefM.map !== 'metro') pickFoes(false); }));
   $('bBack').addEventListener('click', () => {
     $('brief').hidden = true;
-    if (briefM && briefM.free) openFreeMaps(briefM.id === 'metro' ? 'metroBtn' : 'endlessBtn'); else openMissions();
+    if (briefM && briefM.free) openFreeMaps(briefM.id === 'metro' ? 'metroBtn' : briefM.id === 'metroR' ? 'metroRndBtn' : 'endlessBtn'); else openMissions();
   });
   const ENDLESS = { id: 'endless', name: '무한 비행', map: 'endless', type: 'free', free: true,
     desc: '끝없이 이어지는 섬과 바다 위를 자유롭게 납니다. 어느 쪽으로 날아가도 앞쪽에 새 지형이 계속 만들어집니다.' };
@@ -9573,6 +9663,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const METRO = { id: 'metro', name: '강변 도시', map: 'metro', type: 'free', free: true,
     desc: '강이 도시 한가운데를 굽이쳐 흐르고, 양쪽 강변에 빌딩숲이 펼쳐집니다. 다리 6개 · 460 m 랜드마크 타워 · 가운데가 뚫린 관문 빌딩 · 스타디움 · 옥상 헬리패드를 경비행기로 둘러보세요. 해금된 기체는 모두 탈 수 있고, 구역 끝에 닿으면 자동으로 되돌아갑니다.' };
   $('metroBtn').addEventListener('click', () => openBrief(METRO));
+  $('metroRndBtn').addEventListener('click', () => {
+    const seed = 1 + Math.floor(Math.random() * 99999);
+    openBrief({ ...METRO, id: 'metroR', seed, name: '랜덤 강변 도시 #' + seed,
+      desc: '시드 ' + seed + '번으로 새로 만든 강변 도시입니다. 강 모양 → 다리 6개 → 랜드마크(타워 · 관문 빌딩 · 스타디움 · 초고층 · 쌍둥이 타워 · 기울어진 빌딩 · 인공섬 · 대관람차 · 식물원) 순서로 자리를 정하고, 남은 블록을 빌딩이 채웁니다. 이 버튼을 누를 때마다 다른 도시가 나옵니다.' });
+  });
 
   // ---------- 미션 화면 ----------
   // fresh = 미션 화면을 새로 열 때만 최근 미션으로 스크롤. 강화 · 도색 버튼으로 다시 그릴 땐 화면 위치와 포커스를 그대로 둠
@@ -9810,7 +9905,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     islandGroup.visible = id === 'island';
     cityGroup.visible = id === 'city';
     EW.group.visible = id === 'endless';
-    if (id === 'metro') metBuild();
+    if (id === 'metro') metBuild(metSeedWant);
     metroGroup.visible = id === 'metro';
     waterMesh.visible = id !== 'city';
     if (id === 'endless') { ewWarm(p.pos); WTR.cx = WTR.cz = 1e9; WTR.job = null; waterMat.uniforms.depthTex.value = WTR.endTex; }
@@ -9883,7 +9978,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     endRun();
     if (mission) { openMissions(); return; }       // 미션 중이면 미션 목록으로
     $('menuStars').textContent = totalStars();
-    if (briefM && briefM.free) { openFreeMaps(briefM.id === 'metro' ? 'metroBtn' : 'endlessBtn'); return; }   // 자유비행이면 맵 선택으로
+    if (briefM && briefM.free) { openFreeMaps(briefM.id === 'metro' ? 'metroBtn' : briefM.id === 'metroR' ? 'metroRndBtn' : 'endlessBtn'); return; }   // 자유비행이면 맵 선택으로
     $('menu').hidden = false; state = 'menu'; $('playBtn').focus();
   }
   // 진행 중이던 비행을 정리 (링 · 전차 · 탄 · 무장)
