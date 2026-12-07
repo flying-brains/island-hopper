@@ -2527,6 +2527,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }
   const metQ = new THREE.Quaternion(), metM = new THREE.Matrix4(), metV = new THREE.Vector3(), metS1 = new THREE.Vector3(1, 1, 1), metY = new THREE.Vector3(0, 1, 0);
   let metNightK = -1;
+  const metPM = new THREE.Matrix4(), metFr = new THREE.Frustum(), metBx = new THREE.Box3();
   function metUpdate(dt) {
     const on = (performance.now() / 1000) % 1.6 < 0.25;
     for (const m of metBlink) m.visible = on;
@@ -2545,13 +2546,18 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (MET.lmu) { const tt = performance.now() / 1000, d2 = Math.min(dt, 0.1); for (const f of MET.lmu) f(tt, k, d2); }
     if (N.refl) {
       const on = k > 0.01, fn = scene.fog.near, ff = scene.fog.far;
-      N.refl.mesh.visible = on; N.trf.pts.visible = on;
+      N.refl.mesh.visible = on;
       if (on) {
         const ru = N.refl.u, lu = N.trf.u;
         ru.uT.value = metCarT.value; ru.uK.value = k; ru.uFogN.value = fn; ru.uFogF.value = ff;
         lu.uK.value = k; lu.uFogN.value = fn; lu.uFogF.value = ff;
         lu.uScale.value = renderer.getDrawingBufferSize(metV2).y * 0.5;
       }
+    }
+    {  // 칸 판정: 안개가 다 덮는 거리 너머 · 화면 밖(칸 상자를 40 m 넓혀서) 칸은 숨김. 그림자 카메라는 기체 주변 ±60 m뿐이라 영향 작음
+      const cp = camera.position, lim = scene.fog.far + 120, nOn = k > 0.01;
+      metPM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); metFr.setFromProjectionMatrix(metPM);
+      for (const t of MET.tiles) { const b = t.s.box; t.o.visible = (!t.night || nOn) && b.distanceToPoint(cp) < lim && metFr.intersectsBox(metBx.copy(b).expandByScalar(40)); }
     }
     dt = Math.min(dt, 0.1);
     const { cars, carM, clP, clG, boats } = T;
@@ -2596,6 +2602,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   function metBuild() {
     if (metBuilt) return;
     metBuilt = true;
+    // 칸 나누기: 빌딩 · 나무 · 차 · 지면을 칸마다 따로 묶어 화면 밖 · 안개 너머 칸은 그리지 않음 (판정은 metUpdate에서 칸 상자로)
+    const TS = 700, metTiles = MET.tiles = [];
+    const tileSplit = (list, xz, ts = TS) => { const m = new Map(); for (const it of list) { const [x, z] = xz(it); const k = Math.floor(x / ts) + ',' + Math.floor(z / ts); let a = m.get(k); if (!a) m.set(k, a = []); a.push(it); } return [...m.values()]; };
+    const sphOf = (list, ext) => { const bx = new THREE.Box3(), e = new THREE.Box3(); for (const it of list) { const q = ext(it); e.min.set(q[0], q[2], q[4]); e.max.set(q[1], q[3], q[5]); bx.union(e); } const sp = bx.getBoundingSphere(new THREE.Sphere()); sp.box = bx; return sp; };   // 판정은 상자(box)로: 높은 빌딩 칸도 빡빡하게
     // 1) 지면: 강 근처(|x| < 950)는 10 m, 나머지는 50 m 격자 (강가 곡선이 매끄럽게)
     const E = MET.ext, xs = [], zs = [];
     for (let x = -E; x < -950; x += 50) xs.push(x);
@@ -2647,10 +2657,24 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         col = mix(col, mix(vec3(0.17, 0.3, 0.13), vec3(0.21, 0.34, 0.16), n1), smoothstep(9.0, 30.0, vMW.y));
         diffuseColor.rgb = col;`);
     };
-    const ground = new THREE.Mesh(gg, gm);
-    ground.receiveShadow = true;
-    ground.frustumCulled = false;
-    metroGroup.add(ground);
+    {  // 지면: 1.4 km 칸마다 인덱스만 따로 (정점은 함께 씀)
+      const GTS = 1400, gT = new Map(), V = new THREE.Vector3();
+      for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+        const k = Math.floor((xs[i] + xs[i + 1]) / 2 / GTS) + ',' + Math.floor((zs[j] + zs[j + 1]) / 2 / GTS);
+        let t = gT.get(k); if (!t) gT.set(k, t = { idx: [], bx: new THREE.Box3() });
+        const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+        t.idx.push(a, c, b, b, c, d);
+        for (const v of [a, b, c, d]) t.bx.expandByPoint(V.set(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]));
+      }
+      for (const t of gT.values()) {
+        const g = new THREE.BufferGeometry();
+        for (const nm of ['position', 'uv', 'normal']) g.setAttribute(nm, gg.attributes[nm]);
+        g.setIndex(new THREE.Uint32BufferAttribute(t.idx, 1));
+        g.boundingSphere = t.bx.getBoundingSphere(new THREE.Sphere()); g.boundingSphere.box = t.bx;
+        const m = new THREE.Mesh(g, gm); m.receiveShadow = true;
+        m.frustumCulled = false; metroGroup.add(m); metTiles.push({ o: m, s: g.boundingSphere });
+      }
+    }
 
     // 2) 빌딩: 강 양쪽 격자 블록. 도심 두 곳에 가까울수록 높고, 강변엔 고층 띠, 외곽은 낮게
     const boxes = [], cyls = [], trees = [];
@@ -2937,9 +2961,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const matC = new THREE.MeshLambertMaterial({ color: 0xffffff });
     matC.onBeforeCompile = winShader; matC.defines = { WIN_CYL: '', WIN_INFO: '' };
     const glassSet = new Set([...glass, 0x5a7c98]);
-    const inst = (g0, list, isCyl) => {
+    const inst = (g0, all, isCyl) => { for (const list of tileSplit(all, b => [b.x, b.z])) {
       // 인스턴스마다: 외벽 종류(0~3, 같은 빌딩의 층은 같은 종류) · 유리 · 창문 있는 건물인지 · 땅에 붙었는지(바닥 그늘 · 1층 상가)
       const g = g0.clone(), info = new Float32Array(list.length * 4);
+      g.boundingSphere = sphOf(list, b => { const hw = isCyl ? b.r : b.w / 2, hd = isCyl ? b.r : b.d / 2; return [b.x - hw, b.x + hw, b.y, b.y + b.h, b.z - hd, b.z + hd]; });
       list.forEach((b, k) => {
         const wmin = isCyl ? b.r * 2 : Math.min(b.w, b.d);
         info.set([b.ft != null ? b.ft : Math.floor(hash(Math.round(b.x), Math.round(b.z) + 77) * 4), glassSet.has(b.color) ? 1 : 0, b.h >= 8 && wmin >= 4 ? 1 : 0, b.y <= L + 0.5 ? (b.noShop ? 2 : 1) : 0], k * 4);
@@ -2953,9 +2978,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         im.setColorAt(k, cc.set(b.color).offsetHSL(0, 0, (hash(k, isCyl ? 555 : 777) - 0.5) * 0.08));
       });
       im.castShadow = true; im.receiveShadow = true;
-      im.frustumCulled = false;
-      metroGroup.add(im);
-    };
+      im.frustumCulled = false; metroGroup.add(im); metTiles.push({ o: im, s: g.boundingSphere });
+    } };
     inst(geo, boxes, false);
     inst(cgeo, cyls, true);
     {  // 기울어진 유리 빌딩 (창문 셰이더 그대로, 인스턴스 1개)
@@ -2966,11 +2990,15 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       m4.compose(new V3(T.x, L - 5, T.z), qq, sc); im.setMatrixAt(0, m4); im.setColorAt(0, cc.set(0x7894a6)); qq.identity();
       im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; metroGroup.add(im);
     }
-    const tm = new THREE.InstancedMesh(new THREE.ConeGeometry(3, 9, 6), new THREE.MeshLambertMaterial({ color: 0x2f6b38 }), trees.length);
-    trees.forEach(([x, y, z, k], n) => { sc.set(k, k, k); m4.compose(new V3(x, y + 4.5 * k, z), qq, sc); tm.setMatrixAt(n, m4); });
-    tm.castShadow = true;
-    tm.frustumCulled = false;
-    metroGroup.add(tm);
+    const treeM = new THREE.MeshLambertMaterial({ color: 0x2f6b38 });
+    for (const list of tileSplit(trees, t => [t[0], t[2]])) {
+      const cg = new THREE.ConeGeometry(3, 9, 6);
+      cg.boundingSphere = sphOf(list, ([x, y, z, k]) => [x - 3 * k, x + 3 * k, y, y + 9 * k, z - 3 * k, z + 3 * k]);
+      const tm = new THREE.InstancedMesh(cg, treeM, list.length);
+      list.forEach(([x, y, z, k], n) => { sc.set(k, k, k); m4.compose(new V3(x, y + 4.5 * k, z), qq, sc); tm.setMatrixAt(n, m4); });
+      tm.castShadow = true;
+      tm.frustumCulled = false; metroGroup.add(tm); metTiles.push({ o: tm, s: cg.boundingSphere });
+    }
 
     // 야경 조명: 가로등 · 다리 · 타워 · 헬리패드 불빛을 점(빛 번짐 텍스처)으로 모아 한 번에 그림
     const lampP = [], lampC = [], lcol = new THREE.Color();
@@ -3558,18 +3586,26 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         }
       };
       for (let k = -R; k <= R; k++) { scan(true, k * PT); scan(false, k * PT); }
-      const A = { st: [], dr: [], ln: [], sp: [], of: [], la: [] };
+      // 긴 도로는 600 m 이하 토막으로 (차는 토막 안에서 돌고, 토막은 칸에 속함)
+      const pcs = [];
+      for (const sg of segs) { const n = Math.ceil((sg.b - sg.a) / 600); for (let q = 0; q < n; q++) pcs.push({ horiz: sg.horiz, c: sg.c, a: sg.a + (sg.b - sg.a) * q / n, b: sg.a + (sg.b - sg.a) * (q + 1) / n }); }
       let rq = 5; const rr = () => hash(rq++, 2323);
-      for (const sg of segs) for (const dir of [1, -1]) {
-        const len = sg.b - sg.a, n = Math.floor(len / 100 + rr());
-        for (let q = 0; q < n; q++) {
-          const s0 = dir > 0 ? sg.a : sg.b;
-          A.st.push(sg.horiz ? s0 : sg.c, sg.horiz ? sg.c : s0); A.dr.push(sg.horiz ? dir : 0, sg.horiz ? 0 : dir);
-          A.ln.push(len); A.sp.push(8 + rr() * 7); A.of.push(rr() * len); A.la.push(-(3.2 + (rr() < 0.5 ? 0 : 3.6)));
+      let nC = 0;
+      const groups = tileSplit(pcs, q => { const m = (q.a + q.b) / 2; return q.horiz ? [m, q.c] : [q.c, m]; }).map(list => {
+        const A = { st: [], dr: [], ln: [], sp: [], of: [], la: [] };
+        for (const sg of list) for (const dir of [1, -1]) {
+          const len = sg.b - sg.a, n = Math.floor(len / 100 + rr());
+          for (let q = 0; q < n; q++) {
+            const s0 = dir > 0 ? sg.a : sg.b;
+            A.st.push(sg.horiz ? s0 : sg.c, sg.horiz ? sg.c : s0); A.dr.push(sg.horiz ? dir : 0, sg.horiz ? 0 : dir);
+            A.ln.push(len); A.sp.push(8 + rr() * 7); A.of.push(rr() * len); A.la.push(-(3.2 + (rr() < 0.5 ? 0 : 3.6)));
+          }
         }
-      }
-      const nC = A.ln.length;
-      const setA = (g, rep2) => {
+        nC += A.ln.length;
+        A.sph = sphOf(list, q => q.horiz ? [q.a, q.b, L, L + 3, q.c - 9, q.c + 9] : [q.c - 9, q.c + 9, L, L + 3, q.a, q.b]);
+        return A;
+      }).filter(A => A.ln.length);
+      const setA = (g, rep2, A) => {
         const ex = (arr, w) => { if (rep2 === 1) return new Float32Array(arr); const o = new Float32Array(arr.length * 2); for (let k = 0; k < arr.length / w; k++) for (let e = 0; e < 2; e++) for (let c = 0; c < w; c++) o[(k * 2 + e) * w + c] = arr[k * w + c]; return o; };
         const B = rep2 === 1 ? THREE.InstancedBufferAttribute : THREE.BufferAttribute;
         g.setAttribute('aSt', new B(ex(A.st, 2), 2)); g.setAttribute('aDr', new B(ex(A.dr, 2), 2));
@@ -3577,7 +3613,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         g.setAttribute('aOf', new B(ex(A.of, 1), 1)); g.setAttribute('aLa', new B(ex(A.la, 1), 1));
       };
       // 차체: 상자 인스턴스 (인스턴스 행렬은 단위 행렬, 위치 · 방향은 셰이더에서)
-      const bg = new THREE.BoxGeometry(2, 1.5, 4.4); bg.translate(0, 0.75, 0); setA(bg, 1);
+      const bg0 = new THREE.BoxGeometry(2, 1.5, 4.4); bg0.translate(0, 0.75, 0);
       const cm = new THREE.MeshLambertMaterial({ color: 0xffffff });
       cm.onBeforeCompile = sh => {
         sh.uniforms.uTime = metCarT;
@@ -3589,14 +3625,14 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
             float cU = mod(aOf + uTime * aSp, aLn);
             transformed = cRgt * transformed.x + vec3(0.0, transformed.y, 0.0) + cDir * transformed.z + vec3(aSt.x, ${(L + 0.05).toFixed(2)}, aSt.y) + cDir * cU + cRgt * aLa;`);
       };
-      const cim = new THREE.InstancedMesh(bg, cm, Math.max(1, nC));
       const I4 = new THREE.Matrix4(), CP = [0xe8e8e8, 0x202224, 0x9a9ea4, 0xb83a2c, 0x2c4a8a, 0xd8c8a0, 0x3a5a3a, 0xf0f0f0, 0xc8c8c8, 0x404448];
-      for (let k = 0; k < nC; k++) { cim.setMatrixAt(k, I4); cim.setColorAt(k, cc.set(CP[Math.floor(rr() * CP.length)])); }
-      cim.count = nC; cim.frustumCulled = false; metroGroup.add(cim);
+      for (const A of groups) {
+        const n = A.ln.length, bg = bg0.clone(); setA(bg, 1, A); bg.boundingSphere = A.sph;
+        const cim = new THREE.InstancedMesh(bg, cm, n);
+        for (let k = 0; k < n; k++) { cim.setMatrixAt(k, I4); cim.setColorAt(k, cc.set(CP[Math.floor(rr() * CP.length)])); }
+        cim.frustumCulled = false; metroGroup.add(cim); metTiles.push({ o: cim, s: A.sph });
+      }
       // 전조등 · 미등: 차 한 대에 점 두 개 (앞 흰빛 · 뒤 빨간빛), 밤에만
-      const lg = new THREE.BufferGeometry(); setA(lg, 2);
-      const fr = new Float32Array(nC * 2); for (let k = 0; k < nC; k++) { fr[k * 2] = 1; fr[k * 2 + 1] = -1; }
-      lg.setAttribute('aFr', new THREE.BufferAttribute(fr, 1)); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nC * 6), 3));
       const lu = { uTime: metCarT, uScale: { value: 400 }, uK: { value: 0 }, uFogN: { value: 100 }, uFogF: { value: 1400 } };
       const lm = new THREE.ShaderMaterial({
         uniforms: lu, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -3623,8 +3659,15 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
             gl_FragColor = vec4(vC * a, 1.0);
           }`,
       });
-      const lpts = new THREE.Points(lg, lm); lpts.frustumCulled = false; lpts.visible = false; metroGroup.add(lpts);
-      night.trf = { pts: lpts, u: lu };
+      for (const A of groups) {
+        const n = A.ln.length, lg = new THREE.BufferGeometry(); setA(lg, 2, A);
+        const fr = new Float32Array(n * 2); for (let k = 0; k < n; k++) { fr[k * 2] = 1; fr[k * 2 + 1] = -1; }
+        lg.setAttribute('aFr', new THREE.BufferAttribute(fr, 1)); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+        lg.boundingSphere = A.sph;
+        const lpts = new THREE.Points(lg, lm); lpts.visible = false; lpts.frustumCulled = false; metroGroup.add(lpts);
+        metTiles.push({ o: lpts, s: A.sph, night: true });
+      }
+      night.trf = { u: lu };
       MET.cityCars = nC; MET.reflN = night.refl.mesh.geometry.instanceCount;
     }
     metroGroup.userData.count = { boxes: boxes.length, cyls: cyls.length, trees: trees.length, verts: nx * nz };
