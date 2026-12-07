@@ -668,8 +668,9 @@ const startGame = () => {
     ? { ...PERF_HIGH, fps: 30, res: 1.25, blur: false, shadow: 'off', trees: 700, clouds: 0.5, logDepth: false, aa: false }
     : { ...PERF_HIGH };
   const PERF_ECO = { ...PERF_REC, fps: 30, res: 1.0, idle: true, blur: false, shadow: 'off', trees: 700, clouds: 0, logDepth: false, aa: false };
-  const perf = { fog: 'base', ...PERF_REC };   // fog(먼 거리 안개)는 성능 프리셋과 별개인 취향 설정
+  const perf = { view: 'base', ...PERF_REC };   // view(시야: 안개가 다 덮는 거리)는 성능 프리셋과 별개인 취향 설정
   try { Object.assign(perf, JSON.parse(localStorage.getItem('islandHopperPerf') || '{}')); } catch (_) {}
+  delete perf.fog;   // 예전 '먼 거리 안개' 설정은 '시야'로 바뀜
   const perfBoot = { logDepth: perf.logDepth, aa: perf.aa };   // 렌더러를 만들 때만 정해지는 값
   const renderer = new THREE.WebGLRenderer({
     canvas: $('c'),
@@ -2027,8 +2028,9 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   let tod = 'day';
   try { const s = localStorage.getItem('islandHopperTime'); if (TIMES[s]) tod = s; } catch (_) {}
   let todPref = tod;   // 무한 비행에서 고른 시간대 (미션은 미션마다 정해진 시간대)
-  // 먼 거리 안개 설정: 기본값 · 멀리(약 2배 거리) · 끄기(화면 끝 근처에서만 살짝)
-  const fogNF = T => perf.fog === 'off' ? [4200, 5900] : perf.fog === 'far' ? [T.fogNear * 2, Math.min(5600, T.fogFar * 1.8)] : [T.fogNear, T.fogFar];
+  // 시야 설정: 안개가 다 덮는 거리 가까이 2 km · 기본값 2.5 km · 멀리 3 km (안개 시작 거리는 시간대마다의 비율 그대로)
+  const VIEW_D = { near: 2000, base: 2500, far: 3000 };
+  const fogNF = T => { const D = VIEW_D[perf.view] || VIEW_D.base; return [T.fogNear / T.fogFar * D, D]; };
   function applyTime(id, save = true) {
     tod = id;
     if (save) todPref = id;
@@ -4849,7 +4851,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   // 매 프레임: 시야(안개 거리) 안의 빈 자리는 가까운 순서로 조각을 만들고(프레임당 몇 ms까지), 멀어진 조각은 지움
   function updateEndless(cam, budget = EW.budget) {
     if (!EW.group.visible) return;
-    const far = Math.min(scene.fog.far, 3000) + 150, CW = EW.CW, R = Math.ceil(far / CW) + 1;   // 안개를 멀리 · 끄기로 해도 지형은 3 km까지만 만듦 (실시간 생성 부담)
+    const far = Math.min(scene.fog.far, 3000) + 150, CW = EW.CW, R = Math.ceil(far / CW) + 1;   // 시야를 넓혀도 지형은 3 km까지만 만듦 (실시간 생성 부담)
     const ccx = Math.floor(cam.x / CW), ccz = Math.floor(cam.z / CW), need = [];
     for (let cj = ccz - R; cj <= ccz + R; cj++) for (let ci = ccx - R; ci <= ccx + R; ci++) {
       const x0 = ci * CW, z0 = cj * CW;
@@ -9892,7 +9894,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     { k: 'blur', name: '버튼 흐림 효과', desc: '계기 · 버튼 뒤 배경을 흐리게', o: [[true, '켜기'], [false, '끄기']] },
     { k: 'shadow', name: '그림자', desc: '바다 그림자만 빼거나 모두 끄기', o: [['all', '전체'], ['nowater', '바다 제외'], ['off', '끄기']] },
     { k: 'trees', name: '숲 표시 거리', desc: '섬 맵의 나무가 보이는 거리', o: [[700, '700 m'], [1000, '1 km'], [1400, '1.4 km']] },
-    { k: 'fog', name: '먼 거리 안개', desc: '멀리 있는 지형 · 건물을 흐리게 가리는 정도 (성능 영향 거의 없음)', o: [['base', '기본값'], ['far', '멀리'], ['off', '끄기']] },
+    { k: 'view', name: '시야', desc: '안개가 다 덮는 거리 · 멀수록 섬 맵 · 무한 맵의 지형을 더 많이 그림', o: [['near', '가까이 2 km'], ['base', '기본값 2.5 km'], ['far', '멀리 3 km']] },
     { k: 'clouds', name: '구름', desc: '겹쳐 그리는 구름의 양', o: [[1, '전부'], [0.5, '절반'], [0, '없음']] },
     { k: 'logDepth', name: '정밀 깊이 버퍼 (로그)', desc: '끄면 가벼워지지만 해안선이 깜빡일 수 있음 · 다시 불러오기 필요', o: [[true, '켜기'], [false, '끄기']] },
     { k: 'aa', name: '계단 현상 제거', desc: '끄면 가벼워지지만 나무 · 테두리가 거칠어짐 · 다시 불러오기 필요', o: [[true, '켜기'], [false, '끄기']] },
@@ -9907,11 +9909,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     clouds.setLevel(perf.clouds);
     document.querySelectorAll('#setList .opt[data-k]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(perf[b.dataset.k]))));   // 소리 버튼(data-ak)은 건드리지 않음
     for (const [id, P] of [['high', PERF_HIGH], ['rec', PERF_REC], ['eco', PERF_ECO]])
-      document.querySelector(`.opt[data-preset="${id}"]`).setAttribute('aria-pressed', String(SET_DEF.every(d => d.k === 'fog' || P[d.k] === perf[d.k])));
+      document.querySelector(`.opt[data-preset="${id}"]`).setAttribute('aria-pressed', String(SET_DEF.every(d => d.k === 'view' || P[d.k] === perf[d.k])));
     $('reloadNote').hidden = perf.logDepth === perfBoot.logDepth && perf.aa === perfBoot.aa;
-    if (perf.fog !== fogApplied) { fogApplied = perf.fog; applyTime(tod, false); }
+    if (perf.view !== fogApplied) { fogApplied = perf.view; applyTime(tod, false); }
   }
-  let fogApplied = perf.fog;
+  let fogApplied = perf.view;
   const savePerf = () => { try { localStorage.setItem('islandHopperPerf', JSON.stringify(perf)); } catch (_) {} };
   for (const d of SET_DEF) {
     const row = document.createElement('div'); row.className = 'setRow';
