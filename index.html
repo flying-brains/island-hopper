@@ -8415,7 +8415,16 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const ST = MET.supertall, roof = metTop(ST.x + 8, ST.z + 8);
     const side = Math.sign(ST.x - metRc(ST.z)) || 1;
     const courts = (MET.futs || []).filter(f => f.side === side).sort((a, b) => Math.hypot(a.x - ST.x, a.z - ST.z) - Math.hypot(b.x - ST.x, b.z - ST.z)).slice(0, 6);
-    const clr = (x, y, z) => { let m = 1e9; for (const [ox, oz] of [[0, 0], [18, 0], [-18, 0], [0, 18], [0, -18], [13, 13], [-13, 13], [13, -13], [-13, -13]]) m = Math.min(m, y - metTop(x + ox, z + oz)); return m; };
+    const OFS = [[0, 0], [18, 0], [-18, 0], [0, 18], [0, -18], [13, 13], [-13, 13], [13, -13], [-13, -13]];
+    const clr = (x, y, z, lim = -1e9) => { let m = 1e9; for (const [ox, oz] of OFS) { m = Math.min(m, y - metTop(x + ox, z + oz)); if (m < lim) return m; } return m; };
+    // 한 번 찾은 코스는 도시 시드별로 저장 (폰에서 다시 계산하지 않게)
+    const CK = 'islandHopperWing1_' + metSeed;
+    let best = null;
+    if (!rl) try {
+      const q = JSON.parse(localStorage.getItem(CK) || 'null');
+      if (q && q.roof === roof && q.stx === ST.x) best = { T: { x: q.tx, z: q.tz, yaw: q.tyaw }, gT: q.gT, b: { e: { h: q.eh }, path: q.path } };
+    } catch (_) {}
+    if (best) { const L = best.b.path[best.b.path.length - 1]; best.D = new V3(L[0], L[1], L[2]); }
     // 빔 탐색: 50 m씩 활공(활공비 2.2, 한 걸음에 최대 ±20° 선회 = 선회반경 약 145 m), 빌딩 사이 25 m 이상 여유
     const G = 2.2, STP = 50, TURNS = [-0.35, -0.175, 0, 0.175, 0.35];
     const exits = [];   // 옥상에서 뛰어내릴 수 있는 방향 (이탈 궤적이 주변 빌딩과 충분히 떨어진 쪽)
@@ -8428,8 +8437,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       for (let u = 0; u <= 0.9; u += 0.03) { const xx = x + (T.x - x) * u, zz = z + (T.z - z) * u, yy = y - 30 + (gT + 4 - y + 30) * u; if (yy - metTop(xx, zz) < 12 || metHit(xx, yy, zz) || metHit(xx, yy - 10, zz)) return false; }
       return true;
     };
-    let best = null;
-    for (const T of courts) {
+    if (!best) for (const T of courts) {
       const gT = Math.max(metH(T.x, T.z), 0), y0 = roof - 195, N = Math.round((y0 - (gT + 150)) * G / STP);
       if (N < 4) continue;
       let beam = exits.map(e => ({ x: ST.x + Math.sin(e.h) * 190, z: ST.z + Math.cos(e.h) * 190, h: e.h, mc: e.mE, path: [], e }));
@@ -8437,14 +8445,16 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         const y = y0 - k * STP / G, rem = (N - k) * STP, nb = new Map();
         for (const b of beam) for (const dt of TURNS) {
           const h = b.h + dt, x = b.x + Math.sin(h) * STP, z = b.z + Math.cos(h) * STP;
-          const c = Math.min(clr(x, y, z), clr((x + b.x) / 2, y + STP / G / 2, (z + b.z) / 2));
-          if (c < [25, 15, 8][rl]) continue;
+          const CL = [25, 15, 8][rl], c1 = clr(x, y, z, CL);
+          if (c1 < CL) continue;
+          const c = Math.min(c1, clr((x + b.x) / 2, y + STP / G / 2, (z + b.z) / 2, CL));
+          if (c < CL) continue;
           const d = Math.hypot(T.x - x, T.z - z), sc = Math.max(0, d - 380 - rem) * 10 + Math.abs(d - 350 - rem) * 0.15 + Math.abs(dt) * 4 - Math.min(c, 80) * 0.05;
           const key = Math.round(x / 25) + ',' + Math.round(z / 25) + ',' + Math.round(h / 0.175);
           const o = nb.get(key);
           if (!o || sc < o.sc) nb.set(key, { x, z, h, mc: Math.min(b.mc, c), path: b.path.concat([[x, y, z]]), e: b.e, sc });
         }
-        beam = [...nb.values()].sort((a, b) => a.sc - b.sc).slice(0, 250);
+        beam = [...nb.values()].sort((a, b) => a.sc - b.sc).slice(0, 140);
       }
       for (const b of beam) {
         const d = Math.hypot(T.x - b.x, T.z - b.z); if (d < 230 || d > 470) continue;
@@ -8453,9 +8463,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         const sc = b.sc + (metH(D.x, D.z) < -0.5 ? 0 : 20) - Math.min(b.mc, 80) * 0.3 + Math.hypot(T.x - ST.x, T.z - ST.z) * 0.01;
         if (!best || sc < best.sc) best = { sc, T, D, gT, b };
       }
+      if (best) break;   // 가까운 코트부터: 길이 나오면 거기서 멈춤
     }
     if (!best) { console.warn('wingCourse: no path', rl); return rl < 2 ? wingCourse(rl + 1) : null; }
-    const { T, D, gT, b } = best, h0 = new V3(Math.sin(b.e.h), 0, Math.cos(b.e.h)), R1 = new V3(ST.x + h0.x * 190, roof - 195, ST.z + h0.z * 190);
+    const { T, D, gT, b } = best;
+    try { localStorage.setItem(CK, JSON.stringify({ roof, stx: ST.x, tx: T.x, tz: T.z, tyaw: T.yaw, gT, eh: b.e.h, path: b.path })); } catch (_) {}
+    const h0 = new V3(Math.sin(b.e.h), 0, Math.cos(b.e.h)), R1 = new V3(ST.x + h0.x * 190, roof - 195, ST.z + h0.z * 190);
     const poly = [R1.clone(), ...b.path.map(q => new V3(q[0], q[1], q[2]))];
     const L2 = (poly.length - 1) * STP, n = Math.max(3, Math.round(L2 / 115)), pts = [R1.clone()];
     for (let k = 1; k <= n; k++) {
@@ -12064,7 +12077,17 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     }
   }
   let nextDue = 0;
+  // 한 프레임에서 오류가 나도 게임 루프가 멈추지 않게 (처음 난 오류는 화면에 한 번 보여 줌)
+  let frameErr = 0;
   function frame(now) {
+    try { frameBody(now); }
+    catch (e) {
+      console.error(e);
+      if (frameErr++ === 0) try { flash('⚠ 오류: ' + String(e && e.message || e).slice(0, 80) + ' · ' + (String(e && e.stack || '').split(String.fromCharCode(10))[1] || '').trim().slice(0, 60), true, 8); } catch (_) {}
+      requestAnimationFrame(frame);
+    }
+  }
+  function frameBody(now) {
     const cap = frameCap();
     if (cap) {
       if (now < nextDue - 3) { requestAnimationFrame(frame); return; }   // 3 ms 여유: 화면 주사 간격 오차
