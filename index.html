@@ -8660,7 +8660,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     } else {   // 클로즈업: 빠를수록 등 뒤로 바짝 (낙하산을 펴면 다시 멀어짐)
       ud.pose(Math.max(0, 1 - WS.t * 2.5), 0);
       const k = Math.min(1, WS.V / WM.suit.vmax);
-      S.cam += (3.6 - 1.8 * k - S.cam) * Math.min(1, dt * 2); S.up += (1.0 - 0.45 * k - S.up) * Math.min(1, dt * 2);
+      S.cam += (2.5 - 1.5 * k - S.cam) * Math.min(1, dt * 2); S.up += (0.75 - 0.4 * k - S.up) * Math.min(1, dt * 2);
     }
     const ag2 = p.pos.y - 1.05 - metTop(p.pos.x, p.pos.z);
     if (msgT <= 0.05) {
@@ -10822,7 +10822,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const g = groundAt(camWant.x, camWant.z) + 3;
     if (camWant.y < g) camWant.y = g;
     const wsFast = craft === 'wingsuit' && WS.ph === 1 && state === 'fly', wsK = wsFast ? Math.min(1, WS.V / WM.suit.vmax) : 0;
-    camera.position.lerp(camWant, 1 - Math.exp(-dt * (wsFast ? 16 : simCam ? 6 : 4)));   // 윙수트: 바짝 따라붙음
+    camera.position.lerp(camWant, 1 - Math.exp(-dt * (wsFast ? 12 + 40 * wsK : simCam ? 6 : 4)));   // 빠를수록 더 바짝   // 윙수트: 바짝 따라붙음
     camera.up.copy(camUp);
     fwd.copy(AZ).applyQuaternion(p.q);
     camera.lookAt(p.pos.x + fwd.x * 12, p.pos.y + fwd.y * 12, p.pos.z + fwd.z * 12);
@@ -10832,8 +10832,13 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       camera.rotateX((Math.random() - 0.5) * shakeA); camera.rotateY((Math.random() - 0.5) * shakeA);
       shakeA *= Math.exp(-dt * 6);
     }
-    if (wsK > 0.3) { const a = 0.007 * (wsK - 0.3) * (wsK - 0.3); camera.rotateX((Math.random() - 0.5) * a); camera.rotateY((Math.random() - 0.5) * a); }   // 고속 미세 떨림
-    const fov = fovFor(wsFast ? 64 + 26 * wsK : p.boost && state === 'fly' ? 76 : 65);
+    if (wsK > 0.15) {   // 고속 떨림: 낮은 주파수 흔들림(버피팅) + 잔떨림, 빠를수록 세게
+      const q = (wsK - 0.15) / 0.85, tt = performance.now() / 1000, a = 0.016 * q * q, j = 0.005 * q * q;
+      camera.rotateX(a * (Math.sin(tt * 47) * 0.6 + Math.sin(tt * 83 + 1.3) * 0.4) + (Math.random() - 0.5) * j);
+      camera.rotateY(a * (Math.sin(tt * 59 + 0.7) * 0.6 + Math.sin(tt * 97 + 2.1) * 0.4) + (Math.random() - 0.5) * j);
+      camera.rotateZ(a * 0.5 * Math.sin(tt * 37 + 0.4));
+    }
+    const fov = fovFor(wsFast ? 62 + 40 * Math.pow(wsK, 0.8) : p.boost && state === 'fly' ? 76 : 65);
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
     sun.position.copy(p.pos).add(sunOffset);
     sun.target.position.copy(p.pos);
