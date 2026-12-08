@@ -8577,9 +8577,17 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     wingO.plat.position.set(ST.x + sx * edge, roof, ST.z + sz * edge); wingO.plat.rotation.y = wingYaw;
     p.yaw = wingYaw; p.pos.set(ST.x + sx * (edge + 4.3), roof + 0.06 + 1.05, ST.z + sz * (edge + 4.3));
   }
+  // 오른쪽 버튼 글씨: 옥상 = 점프, 비행 = 낙하산, 낙하산을 편 뒤엔 숨김 (다른 기체는 B)
+  var wBtnSt = '';
+  function wingBtn(st) {
+    if (st === wBtnSt) return; wBtnSt = st;
+    const b = document.querySelector('.tbtn[data-k="boost"]');
+    b.textContent = st || 'B'; b.style.fontSize = st ? '15px' : ''; b.setAttribute('aria-label', st || '부스트');
+    b.style.visibility = st === '-' ? 'hidden' : '';
+  }
   function wingHint() {
-    hint('wsRoof', kb('🪂 옥상: <kbd>←</kbd><kbd>→</kbd> 뛰어내릴 방향 · <kbd>Space</kbd> 점프<br>비행: <kbd>↓</kbd> 몸을 숙이면 빨라짐 · <kbd>↑</kbd> 완만하게(오래 날지만 느려짐) · <kbd>←</kbd><kbd>→</kbd> 선회 · <kbd>Space</kbd> 낙하산(언제든) · 낙하산에선 <kbd>↑</kbd> 감속으로 착지 지점 맞추기',
-      '🪂 옥상: 스틱 좌우로 방향 · <kbd>B</kbd> 점프<br>비행: 스틱을 밀면 숙여서 빨라짐 · 당기면 완만하게 · 좌우로 선회 · <kbd>B</kbd> 낙하산(언제든) · 낙하산에선 당겨서 감속'), true);
+    hint('wsRoof', kb('🪂 옥상: <kbd>←</kbd><kbd>→</kbd> 뛰어내릴 방향 · <kbd>Space</kbd> 점프<br>비행: <kbd>↓</kbd> 몸을 숙이면 빨라짐 · <kbd>↑</kbd> 완만하게(오래 날지만 느려짐) · <kbd>←</kbd><kbd>→</kbd> 선회 · <kbd>Space</kbd> 낙하산',
+      '🪂 옥상: 스틱 좌우로 방향을 정하고 점프<br>비행: 스틱을 밀면 숙여서 빨라짐 · 당기면 완만하게 · 좌우로 선회'), true);
   }
   function wingStart() {
     const { ST, roof } = wingRoof();
@@ -8620,6 +8628,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }
   function updateWing(dt, turn, climb) {
     if (state !== 'fly' || WS.ph < 0) { qFromEuler(); return; }
+    wingBtn(WS.ph === 0 ? '점프' : WS.ph === 1 ? '낙하산' : '-');
     const S = SPECU.wingsuit, ud = models.wingsuit.userData;
     WS.t += dt;
     const bp = keys.boost && !WS.bPrev; WS.bPrev = !!keys.boost;
@@ -11590,6 +11599,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const gl = id === 'glider';   // 행글라이더는 부스트 없음 (윙수트는 부스트 버튼 = 낙하산)
     $('boostLbl').hidden = gl || id === 'wingsuit'; $('boostBar').hidden = gl || id === 'wingsuit';
     document.querySelector('.tbtn[data-k="boost"]').hidden = gl;
+    if (id !== 'wingsuit') wingBtn('');
     // 미사일: 아파치는 헬파이어만, A-10은 AIM-9 · AGM-65 (브리핑의 선택지도 바꿈)
     // 아파치는 세팅 두 가지(공대지 = 헬파이어, 공대공 = 스팅어, 둘 다 로켓 포함)
     document.querySelectorAll('.opt[data-msl]').forEach(b => (b.hidden = b.dataset.msl === 'rocket' || AH_MSL.includes(b.dataset.msl) !== (id === 'ah64')));
