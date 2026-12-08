@@ -39,6 +39,9 @@
   #pauseBtn:hover, #levelBtn:hover { background: rgba(16, 42, 66, .75); }
   #levelBtn { font: 700 14px var(--font); color: var(--ink); background: var(--panel); backdrop-filter: blur(6px); border: 0; border-radius: 8px; padding: 0 12px; cursor: pointer; }
   #levelBtn.on { background: rgba(255,201,74,.55); }
+  #wsSiteBtn { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 6; font: 700 15px var(--font); color: var(--ink); background: var(--panel); backdrop-filter: blur(6px); border: 2px solid rgba(255,201,74,.75); border-radius: 22px; padding: 9px 16px; cursor: pointer; white-space: nowrap; touch-action: manipulation; }
+  #wsSiteBtn:hover { background: rgba(16, 42, 66, .75); }
+  #wsSiteBtn small { display: block; font-size: 11px; opacity: .75; font-weight: 600; }
   #autoBtn, #musBtn { font: 700 14px var(--font); color: var(--ink); background: var(--panel); backdrop-filter: blur(6px); border: 0; border-radius: 8px; padding: 0 12px; cursor: pointer; }
   #musBtn { padding: 0; width: 46px; font-size: 18px; }
   #autoBtn:hover, #musBtn:hover { background: rgba(16, 42, 66, .75); }
@@ -331,6 +334,7 @@
   <div class="chip" id="scoreChip" hidden><small>점수</small><b id="score">0</b></div>
 </div>
 <div id="achToast" role="status" aria-live="polite"><small>업적 달성</small><b id="achName"></b><span id="achDesc"></span></div>
+<button id="wsSiteBtn" hidden aria-label="점프 위치 바꾸기 (V)"></button>
 <div id="topRight">
   <button id="levelBtn" hidden aria-label="조종간 중앙 복귀, 자세 수평 (C)">수평 복귀 <span class="desk">(C)</span></button>
   <button id="autoBtn" hidden aria-label="자동비행: 정해진 코스로 도시 구경">자동비행</button>
@@ -8549,6 +8553,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }
   function wingEnd() {
     if (wingO) wingO.plat.visible = wingO.tgt.visible = wingO.hurt.visible = false;
+    if (wsBal) wsBal.visible = false;
     WS.ph = -1; models.wingsuit.userData.hurt(false); models.wingsuit.userData.pose(0, 0);
   }
   // 미션의 링 위치 (출격 · 다시 하기마다 상태도 처음으로)
@@ -8570,12 +8575,64 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     can: { g: 2.6, c: 2.6 / (18 * 18), vmax: 18, vl: 12, trim: 0.314, gMin: 0.03, gMax: 0.9, turn: 0.6 },
   };
   let wingYaw = null;
-  function wingRoof() { const ST = MET.supertall; return { ST, roof: metTop(ST.x + 8, ST.z + 8) }; }
-  function wingPlace() {   // 옥상 가장자리에 다이빙 보드, 그 끝에 섬
-    const { ST, roof } = wingRoof(), sx = Math.sin(wingYaw), sz = Math.cos(wingYaw);
-    const edge = 12 / Math.max(Math.abs(sx), Math.abs(sz));
-    wingO.plat.position.set(ST.x + sx * edge, roof, ST.z + sz * edge); wingO.plat.rotation.y = wingYaw;
-    p.yaw = wingYaw; p.pos.set(ST.x + sx * (edge + 4.3), roof + 0.06 + 1.05, ST.z + sz * (edge + 4.3));
+  // 점프 위치: 버튼(V)으로 차례로 바꿈. e(|sin|,|cos|) = [보드가 붙는 가장자리, 아래층에 안 걸리려면 서야 할 거리]
+  const wsBox = h => (s, c) => h / Math.max(s, c, 1e-3);
+  const WSITES = [
+    { n: '초고층 빌딩 옥상', at() { const S = MET.supertall; return { x: S.x, z: S.z, y: metTop(S.x + 8, S.z + 8), e: (s, c) => [wsBox(12)(s, c), wsBox(16.6)(s, c)] }; } },
+    { n: '랜드마크 타워 꼭대기', at() { const T = MET.tower; return { x: T.x, z: T.z, y: MET.land + 379.4, e: () => [12, 26.5] }; } },
+    { n: '도시 한가운데 열기구', bal: true, at() { return { x: metRc(0), z: 0, y: 600, e: () => [2.1, 2.1] }; } },
+    { n: '쌍둥이 타워 옥상', at() { const x = MET.twins.x - MET.pitch / 2, z = MET.twins.z; return { x, z, y: metTop(x + 8, z + 8), e: (s, c) => [wsBox(17)(s, c), wsBox(23.6)(s, c)] }; } },
+    { n: '관문 빌딩 옥상', at() { const G = MET.gate, f = (s, c) => Math.min(17 / Math.max(s, 1e-3), G.Wt / 2 / Math.max(c, 1e-3)); return { x: G.x, z: G.z, y: MET.land + G.top, e: (s, c) => [f(s, c), f(s, c) + 1] }; } },
+  ];
+  let wingSite = 0, wsBal = null;
+  function wingSiteP() { const P = WSITES[wingSite].at(); P.h = Math.round(P.y - Math.max(0, metH(P.x, P.z) || 0)); return P; }
+  function wingRoof() { const P = wingSiteP(); return { ST: P, roof: P.y }; }
+  function wingBalloon() {   // 점프용 큰 열기구 (가만히 떠 있음): 바구니 바닥 = 점프 높이
+    if (wsBal) return wsBal;
+    const prof = [[0.4, 0], [3.2, 1.2], [7, 5.5], [9.6, 12], [9.4, 17], [7, 21.5], [3, 23.6], [0, 24]].map(([r, y]) => new THREE.Vector2(r * 1.5, y * 1.5));
+    const lg = new THREE.LatheGeometry(prof, 20).toNonIndexed(), pos = lg.attributes.position, col = [], c = new THREE.Color();
+    for (let v = 0; v < pos.count; v += 3) {
+      const ax = pos.getX(v) + pos.getX(v + 1) + pos.getX(v + 2), az = pos.getZ(v) + pos.getZ(v + 1) + pos.getZ(v + 2);
+      c.set(Math.floor(((Math.atan2(ax, az) / 6.2832) + 1) % 1 * 10) % 2 ? 0xf4f4f0 : 0xe8402e);
+      for (let q = 0; q < 3; q++) col.push(c.r, c.g, c.b);
+    }
+    lg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); lg.computeVertexNormals();
+    const g = new THREE.Group();
+    const env = new THREE.Mesh(lg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); env.position.y = 7; g.add(env);
+    const bkM = new THREE.MeshLambertMaterial({ color: 0x7a5232 });
+    const bk = new THREE.Mesh(new THREE.BoxGeometry(4, 1.4, 4), bkM); bk.position.y = 0.4; bk.castShadow = true; g.add(bk);
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.2, 4.2), new THREE.MeshLambertMaterial({ color: 0x4a3020 })); rim.position.y = 1.15; g.add(rim);
+    const burner = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 0.8, 10), new THREE.MeshLambertMaterial({ color: 0x9a9ca0 })); burner.position.y = 4.2; g.add(burner);
+    const fl = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.4, 8), new THREE.MeshBasicMaterial({ color: 0xffa030 })); fl.position.y = 5.2; g.add(fl);
+    const rl = [];
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) rl.push(sx * 2, 1.2, sz * 2, sx * 1.4, 7.6, sz * 1.4, sx * 1.4, 7.6, sz * 1.4, 0, 4.4, 0);
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rl, 3));
+    g.add(new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0x3a3028 })));
+    g.traverse(o => { o.frustumCulled = false; });
+    g.visible = false; scene.add(g);
+    return (wsBal = g);
+  }
+  function wingPlace() {   // 가장자리에 다이빙 보드 (아래층이 튀어나온 곳은 길게), 그 끝에 섬
+    const P = wingSiteP(), sx = Math.sin(wingYaw), sz = Math.cos(wingYaw);
+    const [e0, e1] = P.e(Math.abs(sx), Math.abs(sz)), k = Math.max(1, (e1 - e0 + 1.2) / 4.3);
+    wingO.plat.position.set(P.x + sx * e0, P.y, P.z + sz * e0); wingO.plat.rotation.y = wingYaw; wingO.plat.scale.z = k;
+    p.yaw = wingYaw; p.pos.set(P.x + sx * (e0 + 4.3 * k), P.y + 0.06 + 1.05, P.z + sz * (e0 + 4.3 * k));
+    const B = WSITES[wingSite].bal ? wingBalloon() : wsBal;
+    if (B) { B.visible = !!WSITES[wingSite].bal; B.position.set(P.x, P.y, P.z); }
+  }
+  // 점프 위치 버튼: 점프 전(옥상)에만 보임
+  let wsUI = null;
+  function wingSiteUI() {
+    const on = craft === 'wingsuit' && state === 'fly' && WS.ph === 0;
+    const key = on ? 'on' + wingSite : '';
+    if (key === wsUI) return; wsUI = key;
+    const b = $('wsSiteBtn'); b.hidden = !on;
+    if (on) { const P = wingSiteP(); b.innerHTML = '📍 ' + WSITES[wingSite].n + ' · ' + P.h + ' m &nbsp;⟳<small>' + kb('점프 위치 바꾸기 (V)', '눌러서 점프 위치 바꾸기') + '</small>'; }
+  }
+  function wingNextSite() {
+    if (!(craft === 'wingsuit' && state === 'fly' && WS.ph === 0)) return;
+    wingSite = (wingSite + 1) % WSITES.length; wingYaw = null; wingStart();
+    const P = wingSiteP(); flash('📍 ' + WSITES[wingSite].n + ' · ' + P.h + ' m', false, 1.4); sfx.tick();
   }
   // 오른쪽 버튼 글씨: 옥상 = 점프, 비행 = 낙하산, 낙하산을 편 뒤엔 숨김 (다른 기체는 B)
   var wBtnSt = '';
@@ -8586,12 +8643,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     b.style.visibility = st === '-' ? 'hidden' : '';
   }
   function wingHint() {
-    hint('wsRoof', kb('🪂 옥상: <kbd>←</kbd><kbd>→</kbd> 뛰어내릴 방향 · <kbd>Space</kbd> 점프<br>비행: <kbd>↓</kbd> 몸을 숙이면 빨라짐 · <kbd>↑</kbd> 완만하게(오래 날지만 느려짐) · <kbd>←</kbd><kbd>→</kbd> 선회 · <kbd>Space</kbd> 낙하산',
-      '🪂 옥상: 스틱 좌우로 방향을 정하고 점프<br>비행: 스틱을 밀면 숙여서 빨라짐 · 당기면 완만하게 · 좌우로 선회'), true);
+    hint('wsRoof', kb('🪂 옥상: <kbd>←</kbd><kbd>→</kbd> 뛰어내릴 방향 · <kbd>Space</kbd> 점프 · <kbd>V</kbd> 점프 위치<br>비행: <kbd>↓</kbd> 몸을 숙이면 빨라짐 · <kbd>↑</kbd> 완만하게(오래 날지만 느려짐) · <kbd>←</kbd><kbd>→</kbd> 선회 · <kbd>Space</kbd> 낙하산',
+      '🪂 옥상: 스틱 좌우로 방향을 정하고 점프 · 위 버튼으로 점프 위치<br>비행: 스틱을 밀면 숙여서 빨라짐 · 당기면 완만하게 · 좌우로 선회'), true);
   }
   function wingStart() {
     const { ST, roof } = wingRoof();
-    if (wingYaw == null) wingYaw = Math.sign(metRc(ST.z) - ST.x) * Math.PI / 2;   // 처음엔 강 쪽을 보고
+    if (wingYaw == null) wingYaw = WSITES[wingSite].bal ? 0 : Math.sign(metRc(ST.z) - ST.x) * Math.PI / 2;   // 처음엔 강 쪽을 보고
     if (!wingO) { wingC = { ST, roof, h0: new V3(0, 0, 1), edge: 12, yaw0: 0, T: new V3(0, -999, 0), tyaw: 0 }; wingObjs(); }
     wingO.tgt.visible = false; wingO.beacon.visible = false; wingO.hurt.visible = false; wingO.plat.visible = true;
     Object.assign(WS, { ph: 0, t: 0, V: 0, gam: 0.6, w: 0, open: 0, bPrev: !!keys.boost, hurt: false, roll: 0 });
@@ -11896,10 +11953,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (e.target.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter')) return;
     if (autoOn && ['up', 'down', 'left', 'right', 'boost'].includes(KM[e.code])) autoStop();   // 조종 키를 누르면 직접 조종으로
     kc[e.code] = 1;
+    if (e.code === 'KeyV' && !e.repeat) wingNextSite();
     const k = KM[e.code]; if (k) { keys[k] = 1; e.preventDefault(); if (ACT[k] && !e.repeat) ACT[k](); }
   });
   addEventListener('keyup', e => { kc[e.code] = 0; const k = KM[e.code]; if (k) keys[k] = 0; });
   addEventListener('blur', () => { for (const k in keys) keys[k] = 0; for (const k in kc) kc[k] = 0; });
+  $('wsSiteBtn').addEventListener('click', e => { e.preventDefault(); wingNextSite(); e.currentTarget.blur(); });
   document.querySelectorAll('.tbtn').forEach(b => {
     const k = b.dataset.k;
     b.addEventListener('pointerdown', e => { e.preventDefault(); if (autoOn && k !== 'fire') autoStop(); keys[k] = 1; b.classList.add('on'); if (ACT[k]) ACT[k](); try { b.setPointerCapture(e.pointerId); } catch (_) {} });
@@ -12185,6 +12244,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       if (nextDue < now) nextDue = now + step;
     }
     const rdt = Math.min(0.05, (now - last) / 1000); last = now;
+    wingSiteUI();
     // 마지막 표적 격파 후 슬로모션(0.3배), 끝나면 결과 화면
     let dt = rdt;
     if (slowT > 0 && state !== 'pause') { slowT -= rdt; dt = rdt * 0.3; }
