@@ -425,7 +425,7 @@
     <p>맵을 선택하세요.</p>
     <button class="ghost big" id="endlessBtn">무한 비행 <small style="font-size:14px;opacity:.75;font-weight:600">끝없이 이어지는 섬</small></button>
     <button class="ghost big" id="metroBtn">강변 도시 <small style="font-size:14px;opacity:.75;font-weight:600">큰 강과 빌딩숲 탐험</small></button>
-    <button class="ghost big" id="metroRndBtn">랜덤 강변 도시 <small style="font-size:14px;opacity:.75;font-weight:600">누를 때마다 새 강 · 다리 · 랜드마크</small></button>
+    <button class="ghost big" id="metroRndBtn" style="display:none">랜덤 강변 도시 <small style="font-size:14px;opacity:.75;font-weight:600">누를 때마다 새 강 · 다리 · 랜드마크</small></button>
     <div class="btns">
       <button class="ghost" id="fmBack">뒤로</button>
     </div>
@@ -2862,10 +2862,28 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const lmRes = new Set([LM.st.i + ',' + LM.st.j, LM.tw.i + ',' + LM.tw.j, (LM.tw.i + 1) + ',' + LM.tw.j, LM.tl.i + ',' + LM.tl.j]);
     const LMP = [{ z: LY.wheel.z, side: LY.wheel.sd, half: 75 }, { z: LY.dome.z, side: LY.dome.sd, half: 85 }];   // 둔치 랜드마크 (관람차 · 식물원): 시설 · 가로수를 비움
     // 광고판: 벽에 붙은 가로 · 세로 간판, 낮은 빌딩 옥상의 간판 (밤엔 빛남)
-    const ads = [], adFrames = [];
+    const ads = [], adFrames = [], tsAds = [];
     const addAd = (mx, mz, w, d, h, seed, list, noRoof) => {
       const r = k => hash(seed * 13 + k, 6151 + k * 7);
       if (h < 18) return;
+      {  // 번화가(도심 중심부): 벽마다 색색의 네온 간판을 층층이 (타임스스퀘어 느낌)
+        let dq = 9; for (const C of MET_CBD) dq = Math.min(dq, Math.hypot(mx - C.x, mz - C.z) / C.r);
+        if (dq < 0.5 && h >= 24 && r(40) < 1.15 - dq * 1.2) {
+          for (let face = 0; face < 4; face++) {
+            if (r(41 + face) < 0.2) continue;
+            const fw = face < 2 ? d : w, nx = [1, -1, 0, 0][face], nz = [0, 0, 1, -1][face], tx = -nz, tz = nx;
+            let y = L + 6 + r(45 + face) * 3; const top = L + Math.min(h - 4, 62);
+            for (let n = 0; y < top - 5 && n < 4; n++) {
+              const q = r(50 + face * 7 + n), pw = Math.min(fw * (0.45 + q * 0.45), 34), ph = Math.min(pw * (0.38 + r(60 + face * 7 + n) * 0.22), top - y);
+              if (pw < 5 || ph < 3) break;
+              const off = (r(70 + face * 7 + n) - 0.5) * Math.max(0, fw - pw) * 0.9;
+              tsAds.push({ x: mx + nx * ((face < 2 ? w : d) / 2 + 0.5) + tx * off, y: y + ph / 2, z: mz + nz * ((face < 2 ? w : d) / 2 + 0.5) + tz * off, w: pw, h: ph, ry: Math.atan2(nx, nz), b: Math.floor(r(80 + face * 7 + n) * 16), m: r(90 + face * 7 + n), ph: r(95 + face * 7 + n) });
+              y += ph + 1.2 + r(99 + face + n) * 4;
+            }
+          }
+          return;
+        }
+      }
       if (h < 70 && !noRoof && r(1) < 0.12) {                                     // 옥상 간판 (길 쪽을 향함)
         const face = Math.floor(r(2) * 4), aw = Math.min((face < 2 ? d : w) * 0.7, 16), ah = aw * 0.45, y0 = L + h + 2;
         const nx = [1, -1, 0, 0][face], nz = [0, 0, 1, -1][face];
@@ -3352,6 +3370,45 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       adFrames.forEach((b, n) => { sc.set(b.w, b.h, b.d); m4.compose(new V3(b.x, b.y, b.z), qq, sc); fm.setMatrixAt(n, m4); });
       fm.count = adFrames.length; fm.castShadow = true; fm.frustumCulled = false; metroGroup.add(fm);
       MET.adCount = ads.length;
+      if (tsAds.length) {   // 번화가 네온 간판: 아틀라스 텍스처 1장 · 그리기 1번, 깜빡임 · 맥동 · 흐르는 빛 · 색 순환은 셰이더에서 (CPU 부담 없음)
+        const BR = ['NOVA FIZZ', 'ZENTRA', 'PIXELON', 'LUMA', 'SKY BURGER', 'ORBIT TV', 'KAIJU RAMEN', 'VOLTA', 'AURORA', 'HYPERJET', 'BLIP!', 'MEGA SALE', 'NEON 24/7', 'RIVER BANK', 'STARFRUIT', 'COSMO'];
+        const BG = ['#d81e2a', '#101018', '#1a1fd8', '#ff2aa0', '#ffcc00', '#0a0a12', '#ff5a00', '#06a35a', '#12002a', '#0090ff', '#ff2a2a', '#ffe600', '#14001e', '#003c8a', '#ff7ab8', '#00c8c8'];
+        const TX = ['#ffffff', '#00ffd0', '#ffffff', '#ffffff', '#c8001e', '#ff3a3a', '#ffffff', '#ffffff', '#7affb0', '#ffffff', '#ffff40', '#e0001a', '#ff40ff', '#ffd040', '#ffffff', '#101018'];
+        const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; const g = cv.getContext('2d');
+        BR.forEach((nm, i) => {
+          const cx = (i % 4) * 256, cy = Math.floor(i / 4) * 128;
+          const gr = g.createLinearGradient(cx, cy, cx, cy + 128); gr.addColorStop(0, BG[i]); gr.addColorStop(1, '#000000'); g.fillStyle = BG[i]; g.fillRect(cx, cy, 256, 128); g.globalAlpha = 0.35; g.fillStyle = gr; g.fillRect(cx, cy, 256, 128); g.globalAlpha = 1;
+          g.strokeStyle = TX[i]; g.lineWidth = 5; g.strokeRect(cx + 9, cy + 9, 238, 110);
+          if (i % 3 === 0) { g.fillStyle = TX[i]; for (let k = 0; k < 9; k++) { g.beginPath(); g.arc(cx + 24 + k * 26, cy + 104, 3.5, 0, 6.3); g.fill(); } }
+          g.fillStyle = TX[i]; g.shadowColor = TX[i]; g.shadowBlur = 10; g.font = 'bold 54px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText(nm, cx + 128, cy + (i % 3 === 0 ? 56 : 66), 220); g.shadowBlur = 0;
+        });
+        const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 4;
+        const uT = { value: 0 };
+        const mtl = new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.25 });
+        mtl.onBeforeCompile = sh => {
+          sh.uniforms.uT = uT;
+          sh.vertexShader = 'attribute vec4 aSg;\nvarying vec2 vSg;\nvarying vec2 vLu;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vLu = vUv; vUv = clamp(vUv, 0.012, 0.988) * 0.25 + aSg.xy; vSg = aSg.zw;');
+          sh.fragmentShader = 'uniform float uT;\nvarying vec2 vSg;\nvarying vec2 vLu;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            float md = floor(vSg.x + 0.5), bl = 1.0;
+            if (md == 1.0) { bl = step(0.3, fract(uT * 0.7 + vSg.y)); diffuseColor.rgb *= mix(0.5, 1.0, bl); }
+            else if (md == 2.0) bl = 0.6 + 0.4 * sin(uT * 3.0 + vSg.y * 6.283);
+            else if (md == 3.0) bl = 0.75 + 1.1 * smoothstep(0.8, 1.0, 1.0 - abs(fract(vLu.x - uT * 0.45 + vSg.y) - 0.5) * 2.0);
+            else if (md == 4.0) { vec3 hc = 0.45 + 0.55 * cos(6.283 * (uT * 0.12 + vSg.y + vec3(0.0, 0.33, 0.67))); totalEmissiveRadiance *= hc * 1.5; diffuseColor.rgb *= 0.6 + hc * 0.6; }
+            totalEmissiveRadiance *= bl * 1.3;`);
+        };
+        night.ads.push(mtl);
+        const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mtl, tsAds.length), sg = new Float32Array(tsAds.length * 4), e3 = new THREE.Euler();
+        tsAds.forEach((a, n) => {
+          qq.setFromEuler(e3.set(0, a.ry, 0)); sc.set(a.w, a.h, 1); m4.compose(new V3(a.x, a.y, a.z), qq, sc); im.setMatrixAt(n, m4);
+          sg.set([(a.b % 4) * 0.25, 0.75 - Math.floor(a.b / 4) * 0.25, a.m < 0.35 ? 0 : a.m < 0.5 ? 1 : a.m < 0.68 ? 2 : a.m < 0.86 ? 3 : 4, a.ph], n * 4);
+        });
+        qq.identity();
+        im.geometry.setAttribute('aSg', new THREE.InstancedBufferAttribute(sg, 4));
+        im.frustumCulled = false; im.onBeforeRender = () => { uT.value = (performance.now() / 1000) % 1000; };
+        metroGroup.add(im);
+        MET.tsCount = tsAds.length;
+      }
     }
     // 4) 랜드마크 타워 (높이 460 m): 받침 → 가는 기둥 → 전망대(유리) → 위 전망층 → 안테나 · 꼭대기 항공등
     {
@@ -3868,23 +3925,28 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         }
         metBr.push(RB);
         MET.rail = { z, xa, xb, st };
-        // 열차: 한 대는 북쪽 선로, 한 대는 남쪽 선로에서 양 끝을 오가며 역마다 12초 정차
+        // 열차 6대: 역마다 12초 정차
         const stops = [...st, xb - 80], legs = [];
         for (let n = 0; n < stops.length - 1; n++) legs.push([stops[n], stops[n + 1]]);
         for (let n = stops.length - 1; n > 0; n--) legs.push([stops[n], stops[n - 1]]);
         const LT = legs.map(([a, b]) => Math.abs(b - a) / 19 + 9), DW = 12, CYC = LT.reduce((a, b) => a + b + DW, 0);
-        const trX = t => { t = ((t % CYC) + CYC) % CYC; for (let n = 0; n < legs.length; n++) { if (t < LT[n]) { const u = t / LT[n]; return legs[n][0] + (legs[n][1] - legs[n][0]) * (1 - Math.cos(Math.PI * u)) / 2; } t -= LT[n]; if (t < DW) return legs[n][1]; t -= DW; } return stops[0]; };
-        const NC = 6, carG = new THREE.BoxGeometry(18, 3.5, 3.1), winG = new THREE.BoxGeometry(17.2, 1.05, 3.16), strG = new THREE.BoxGeometry(18.04, 0.35, 3.14);
+        // 순환 운행: 한쪽 방향은 한 선로, 반대 방향은 다른 선로. 종점을 떠나며 건넘선으로 선로를 옮김 → 6대가 같은 간격으로 돌아도 겹치지 않음
+        const trX = t => { t = ((t % CYC) + CYC) % CYC; for (let n = 0; n < legs.length; n++) { const d = Math.sign(legs[n][1] - legs[n][0]) || 1; if (t < LT[n]) { const u = t / LT[n], pd = Math.sign(legs[(n + legs.length - 1) % legs.length][1] - legs[(n + legs.length - 1) % legs.length][0]) || 1, sw = pd !== d ? Math.min(1, u / 0.35) : 1, sd = pd + (d - pd) * (sw * sw * (3 - 2 * sw)); return [legs[n][0] + (legs[n][1] - legs[n][0]) * (1 - Math.cos(Math.PI * u)) / 2, sd]; } t -= LT[n]; if (t < DW) return [legs[n][1], d]; t -= DW; } return [stops[0], 1]; };
+        const NT = 6, NC = 6, carG = new THREE.BoxGeometry(18, 3.5, 3.1), winG = new THREE.BoxGeometry(17.2, 1.05, 3.16), strG = new THREE.BoxGeometry(18.04, 0.35, 3.14), endG = new THREE.BoxGeometry(0.14, 1.45, 2.5);
         const winM = new THREE.MeshLambertMaterial({ color: 0x1e2a36, emissive: 0 });
-        const meshes = [[carG, new THREE.MeshLambertMaterial({ color: 0xe8ecef }), 0], [winG, winM, 0.55], [strG, new THREE.MeshLambertMaterial({ color: 0x2f8a5a }), -0.75]].map(([g, m, yo]) => { const im = new THREE.InstancedMesh(g, m, NC * 2); im.frustumCulled = false; im.castShadow = true; metroGroup.add(im); return [im, yo]; });
+        const meshes = [[carG, new THREE.MeshLambertMaterial({ color: 0xe8ecef }), 0], [winG, winM, 0.55], [strG, new THREE.MeshLambertMaterial({ color: 0x2f8a5a }), -0.75]].map(([g, m, yo]) => { const im = new THREE.InstancedMesh(g, m, NC * NT); im.frustumCulled = false; im.castShadow = true; metroGroup.add(im); return [im, yo]; });
+        const endM = new THREE.InstancedMesh(endG, winM, NT * 2); endM.frustumCulled = false; metroGroup.add(endM);   // 앞 · 뒤 운전석 창
         night.mats.push([winM, 0xffe2a8]);
         const tm = new THREE.Matrix4();
         LMU.push(t => {
-          for (let tr = 0; tr < 2; tr++) {
-            const X = trX(t + tr * CYC / 2), zz = z + (tr ? -2.3 : 2.3);
-            for (let c = 0; c < NC; c++) { const x = X + (c - (NC - 1) / 2) * 19; for (const [im, yo] of meshes) { tm.makeTranslation(x, DY + 0.25 + 1.75 + yo, zz); im.setMatrixAt(tr * NC + c, tm); } }
+          for (let tr = 0; tr < NT; tr++) {
+            const [X, sd] = trX(t + tr * CYC / NT), zz = z + 2.3 * sd, y0 = DY + 0.25 + 1.75;
+            for (let c = 0; c < NC; c++) { const x = X + (c - (NC - 1) / 2) * 19; for (const [im, yo] of meshes) { tm.makeTranslation(x, y0 + yo, zz); im.setMatrixAt(tr * NC + c, tm); } }
+            const he = ((NC - 1) / 2) * 19 + 9.02;
+            tm.makeTranslation(X + he, y0 + 0.45, zz); endM.setMatrixAt(tr * 2, tm); tm.makeTranslation(X - he, y0 + 0.45, zz); endM.setMatrixAt(tr * 2 + 1, tm);
           }
           for (const [im] of meshes) im.instanceMatrix.needsUpdate = true;
+          endM.instanceMatrix.needsUpdate = true;
         });
       }
     }
