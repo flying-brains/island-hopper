@@ -8707,7 +8707,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (WS.ph === 1) {   // 소리 고도계: 지면 위 200 · 150 m에서 삑, 100 m 아래는 계속
       const lv = agl < 100 ? 3 : agl < 150 ? 2 : agl < 200 ? 1 : 0;
       if (lv > WS.beep) { WS.beep = lv; if (lv < 3) { sfx.warn(false); if (lv === 2) setTimeout(() => sfx.warn(false), 260); } }
-      if (lv === 3 && (WS.bt = (WS.bt || 0) - dt) <= 0) { WS.bt = 0.25; sfx.warn(true); if (msgT <= 0.05) flash(kb('고도! 낙하산 · Space', '고도! 낙하산 · B'), true, 0.3); }
+      if (lv === 3 && (WS.bt = (WS.bt || 0) - dt) <= 0) { WS.bt = 0.25; sfx.warn(true); }
     }
     if (WS.ph === 2) { WS.ot += dt; WS.open = Math.min(1, WS.ot / 2.2); if (WS.ot >= 1.0 && WS.ot - dt < 1.0) WS.gam = Math.min(Math.max(WS.gam, 0.25), 0.5); if (WS.ot >= 2.2) WS.ph = 3; }
     const can = WS.ph === 3 || (WS.ph === 2 && WS.ot >= 1.0), M = WM.suit;
@@ -8752,11 +8752,6 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       ud.pose(Math.max(0, 1 - WS.t * 2.5), 0, 'crouch');
       const k = Math.min(1, WS.V / WM.suit.vmax);
       S.cam += (2.8 - 1.5 * k - S.cam) * Math.min(1, dt * 2); S.up += (0.95 - 0.4 * k - S.up) * Math.min(1, dt * 2);
-    }
-    const ag2 = p.pos.y - 1.05 - metTop(p.pos.x, p.pos.z);
-    if (msgT <= 0.05) {
-      if (WS.ph === 3) flash(`고도 ${Math.max(0, Math.round(ag2))} m · 전진 ${WS.vf.toFixed(1)} m/s`, false, 0.4);
-      else if (WS.ph === 1 && WS.beep < 3) flash(`몸 각도 ${Math.round(WS.gam * 180 / Math.PI)}°`, false, 0.4);
     }
     qFromEuler(); bodyAxes();
     // 충돌 · 착지
