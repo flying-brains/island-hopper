@@ -707,7 +707,8 @@ const startGame = () => {
   const HAZE = new THREE.Color(0xcfe6f5);
   scene.fog = new THREE.Fog(HAZE, 300, 1900);
   // 근평면을 0.5 → 1.5로: 깊이 정밀도가 약 3배 좋아져 해안선 Z-파이팅이 줄어듦 (카메라는 기체 20 m 뒤라 영향 없음)
-  const camera = new THREE.PerspectiveCamera(65, 1, perfBoot.logDepth ? 1.5 : 3, 6000);   // 일반 깊이 버퍼는 근평면을 멀리 해 정밀도 확보
+  const CAM_NEAR = perfBoot.logDepth ? 1.5 : 3;
+  const camera = new THREE.PerspectiveCamera(65, 1, CAM_NEAR, 6000);   // 일반 깊이 버퍼는 근평면을 멀리 해 정밀도 확보
 
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(3000, 32, 16),
@@ -2003,26 +2004,35 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       wing2: new THREE.MeshPhongMaterial({ color: 0xf2f2ee, shininess: 25, specular: 0x222222, side: THREE.DoubleSide }),
       can: [0xff4a1a, 0xf2f2ee, 0x1f5fa8].map(c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide })),
     };
-    const body = new THREE.Group(); g.add(body);
+    // 관절: root(서 있을 때 발이 바닥에 닿게 내림) → body(몸통 · 세우기 · 숙이기) → 팔(어깨) · 다리(엉덩이 → 무릎)
+    const root = new THREE.Group(); g.add(root);
+    const body = new THREE.Group(); root.add(body);
     const add = (geo, mat, x, y, z, par = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; par.add(m); return m; };
     const rodGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
-    const rod = (a, b, r, mat) => { const m = add(rodGeo, mat, 0, 0, 0); m.position.copy(a).add(b).multiplyScalar(0.5); m.scale.set(r, a.distanceTo(b), r); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3().subVectors(b, a).normalize()); return m; };
-    const tri = (pts, mat) => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts.flatMap(v => [v.x, v.y, v.z]), 3)); geo.computeVertexNormals(); return add(geo, mat, 0, 0, 0); };
+    const rod = (a, b, r, mat, par = body) => { const m = add(rodGeo, mat, 0, 0, 0, par); m.position.copy(a).add(b).multiplyScalar(0.5); m.scale.set(r, a.distanceTo(b), r); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3().subVectors(b, a).normalize()); return m; };
+    const tri = (pts, mat, par = body) => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts.flatMap(v => [v.x, v.y, v.z]), 3)); geo.computeVertexNormals(); return add(geo, mat, 0, 0, 0, par); };
     add(new THREE.BoxGeometry(0.4, 0.24, 0.72), M.suit, 0, 0, 0.12);              // 몸통
     add(new THREE.BoxGeometry(0.32, 0.13, 0.36), M.suit, 0, 0.18, 0.06);          // 낙하산 가방(컨테이너)
     add(new THREE.SphereGeometry(0.14, 12, 10), M.helm, 0, 0.03, 0.64);            // 헬멧
     add(new THREE.SphereGeometry(0.1, 10, 8), M.visor, 0, -0.03, 0.7).scale.set(1.1, 0.7, 0.8);
-    const sh = [1, -1].map(s => new V3(s * 0.2, 0.02, 0.4)), hand = [1, -1].map(s => new V3(s * 0.86, 0.02, 0.15));
-    const hip = [1, -1].map(s => new V3(s * 0.13, 0, -0.25)), foot = [1, -1].map(s => new V3(s * 0.33, 0.02, -1.05));
+    const arms = [], legs = [], feet = [], O = new V3();
     for (let i = 0; i < 2; i++) {
-      rod(sh[i], hand[i], 0.05, M.suit); rod(hip[i], foot[i], 0.075, M.suit);
-      add(new THREE.SphereGeometry(0.05, 6, 5), M.skin, hand[i].x, hand[i].y, hand[i].z);
-      const s = i ? -1 : 1, tr = new V3(s * 0.5, 0, -0.22), hp2 = new V3(s * 0.19, 0, -0.3);
-      tri([sh[i], hand[i], tr, sh[i], tr, hp2], M.wing);                          // 팔 날개 (어깨 · 손 · 옆구리)
-      tri([hand[i], new V3(s * 0.78, 0, 0.0), tr], M.wing2);                     // 날개 끝 흰 띠
+      const s = i ? -1 : 1, S0 = new V3(s * 0.2, 0.02, 0.4);
+      const arm = new THREE.Group(); arm.position.copy(S0); body.add(arm); arms.push(arm);
+      const H = new V3(s * 0.66, 0, -0.25);   // 손 (어깨 기준)
+      rod(O, H, 0.05, M.suit, arm); add(new THREE.SphereGeometry(0.05, 6, 5), M.skin, H.x, H.y, H.z, arm);
+      const tr = new V3(s * 0.3, -0.02, -0.62), hp2 = new V3(-s * 0.01, -0.02, -0.7);
+      tri([O, H, tr, O, tr, hp2], M.wing, arm);                                    // 팔 날개 (어깨 · 손 · 옆구리)
+      tri([H, new V3(s * 0.58, -0.02, -0.4), tr], M.wing2, arm);                   // 날개 끝 흰 띠
+      const leg = new THREE.Group(); leg.position.set(s * 0.13, 0, -0.25); body.add(leg);
+      const K = new V3(s * 0.1, 0.01, -0.4); rod(O, K, 0.075, M.suit, leg);
+      const knee = new THREE.Group(); knee.position.copy(K); leg.add(knee);
+      const F = new V3(s * 0.1, 0.01, -0.4); rod(O, F, 0.07, M.suit, knee);
+      feet.push(add(new THREE.BoxGeometry(0.11, 0.2, 0.08), M.suit, F.x, F.y - 0.06, F.z, knee));   // 신발
+      legs.push({ leg, knee });
     }
-    const cr = new V3(0, 0.01, -0.28), mid = new V3(0, 0.01, -0.98);
-    tri([cr, foot[0], mid, cr, mid, foot[1]], M.wing);                            // 다리 날개 (가랑이 · 두 발 사이)
+    const foot = [1, -1].map(s => new V3(s * 0.33, 0.02, -1.05)), cr = new V3(0, 0.01, -0.28), mid = new V3(0, 0.01, -0.98);
+    const legWing = tri([cr, foot[0], mid, cr, mid, foot[1]], M.wing);           // 다리 날개 (비행 자세에서만)
     // 낙하산: 9칸 아치 · 폭 8.4 m · 시위 3 m, 줄은 어깨의 라이저로 모임
     const can = new THREE.Group(); g.add(can);
     const NC = 9, SPAN = 8.4, RA = 7, CH = 3, lv = [];
@@ -2034,8 +2044,23 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     }
     const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lv), new THREE.LineBasicMaterial({ color: 0x30343a, transparent: true, opacity: 0.55 }));
     can.add(lines);
-    g.userData.pose = (u, e) => {
-      body.rotation.x = -u * Math.PI / 2;
+    // 자세: 숙임 · 엉덩이 · 무릎 · 팔 내림(+ 발 쪽 / − 머리 위) · 팔 앞뒤(+ 뒤 / − 앞)
+    const PZ = { stand: [0, 0, 0, 1.25, 0], crouch: [0.6, -1.35, 2.1, 1.15, 0.6], canopy: [0, -0.3, 0.25, -1.2, -0.15], land: [0.2, -0.55, 1.0, 0.5, -0.7] };
+    const fb = new THREE.Box3(), gw = new V3();
+    g.userData.pose = (u, e, mode = 'stand') => {
+      const P = PZ[mode] || PZ.stand;
+      body.rotation.x = -u * Math.PI / 2 + u * P[0];
+      for (let i = 0; i < 2; i++) {
+        arms[i].rotation.set(u * P[4], (i ? -1 : 1) * u * P[3], 0);
+        legs[i].leg.rotation.x = u * P[1]; legs[i].knee.rotation.x = u * P[2];
+      }
+      legWing.visible = u < 0.3;
+      root.position.y = 0;
+      if (u > 0.01 && mode !== 'canopy') {   // 서 있는 자세: 발바닥이 기준 높이(-1.05)에 닿게
+        g.updateMatrixWorld(true); g.getWorldPosition(gw); let lo = 1e9;
+        for (const f of feet) lo = Math.min(lo, fb.setFromObject(f).min.y - gw.y);
+        root.position.y = (-1.05 - lo) * Math.min(1, u * 1.5);
+      }
       const k = e * e * (3 - 2 * e);
       can.visible = e > 0.02; lines.visible = e > 0.35;
       can.scale.set(0.2 + 0.8 * k, Math.max(0.05, k), 0.25 + 0.75 * k); can.position.y = 0.6 + 6.6 * k;
@@ -8563,7 +8588,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     wingO.tgt.visible = false; wingO.beacon.visible = false; wingO.hurt.visible = false; wingO.plat.visible = true;
     Object.assign(WS, { ph: 0, t: 0, V: 0, gam: 0.6, w: 0, open: 0, bPrev: !!keys.boost, hurt: false, roll: 0 });
     wingPlace();
-    const ud = models.wingsuit.userData; ud.hurt(false); ud.pose(1, 0);
+    const ud = models.wingsuit.userData; ud.hurt(false); ud.pose(1, 0, 'crouch');
     p.pitch = 0; p.roll = 0; p.yawV = 0; p.hover = false; p.water = false; p.ground = false; p.takeoffT = 0; p.hp = PLAYER_HP; p.preTO = true; p.speed = 0; p.vy = 0;
     WS.v.set(0, 0, 0);
     qFromEuler(); plane.visible = true; syncPlane(); snapCamera();
@@ -8586,7 +8611,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       sfx.hit(); buzz([60, 40, 90]);
       flash(msg + ' · 부상', true, 2.6);
     } else if (landed) {
-      p.pitch = 0; p.roll = 0; qFromEuler(); syncPlane(); ud.pose(1, 0); plane.visible = true;
+      p.pitch = 0; p.roll = 0; qFromEuler(); syncPlane(); ud.pose(1, 0, 'land'); plane.visible = true;
       flash(msg, false, 2.4); sfx.tick(); buzz([30]); popText('착지 성공!', 'gold');
     } else {
       plane.visible = false;
@@ -8600,7 +8625,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const bp = keys.boost && !WS.bPrev; WS.bPrev = !!keys.boost;
     if (WS.ph === 0) {   // 옥상: 방향 돌리기 → 점프
       wingYaw += turn * 0.9 * dt; wingPlace();
-      ud.pose(1, 0); S.cam = 7; S.up = 2.2;
+      ud.pose(1, 0, 'crouch'); S.cam = 7; S.up = 2.2;
       p.speed = 0; p.vy = 0;
       if (bp) {
         WS.ph = 1; WS.t = 0; WS.V = 5; WS.gam = 0.6; WS.w = -2.5; WS.beep = 0; p.preTO = false;
@@ -8655,12 +8680,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     p.pitch = can ? 0 : Math.atan2(WS.v.y, Math.max(0.5, hs)) * 0.9 + 0.08;
     p.speed = WS.v.length(); p.vy = WS.v.y;
     if (WS.ph >= 2) {
-      ud.pose(Math.min(1, WS.open * 1.4), WS.open);
+      ud.pose(Math.min(1, WS.open * 1.4), WS.open, 'canopy');
       S.cam += (15 - S.cam) * Math.min(1, dt * 1.5); S.up += (5 - S.up) * Math.min(1, dt * 1.5);
     } else {   // 클로즈업: 빠를수록 등 뒤로 바짝 (낙하산을 펴면 다시 멀어짐)
-      ud.pose(Math.max(0, 1 - WS.t * 2.5), 0);
+      ud.pose(Math.max(0, 1 - WS.t * 2.5), 0, 'crouch');
       const k = Math.min(1, WS.V / WM.suit.vmax);
-      S.cam += (2.5 - 1.5 * k - S.cam) * Math.min(1, dt * 2); S.up += (0.75 - 0.4 * k - S.up) * Math.min(1, dt * 2);
+      S.cam += (2.8 - 1.5 * k - S.cam) * Math.min(1, dt * 2); S.up += (0.95 - 0.4 * k - S.up) * Math.min(1, dt * 2);
     }
     const ag2 = p.pos.y - 1.05 - metTop(p.pos.x, p.pos.z);
     if (msgT <= 0.05) {
@@ -10838,6 +10863,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       camera.rotateY(a * (Math.sin(tt * 59 + 0.7) * 0.6 + Math.sin(tt * 97 + 2.1) * 0.4) + (Math.random() - 0.5) * j);
       camera.rotateZ(a * 0.5 * Math.sin(tt * 37 + 0.4));
     }
+    const nearW = craft === 'wingsuit' && state !== 'menu' ? 0.4 : CAM_NEAR;   // 윙수트 클로즈업: 근평면을 당겨 다리가 잘리지 않게
+    if (camera.near !== nearW) { camera.near = nearW; camera.updateProjectionMatrix(); }
     const fov = fovFor(wsFast ? 62 + 40 * Math.pow(wsK, 0.8) : p.boost && state === 'fly' ? 76 : 65);
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
     sun.position.copy(p.pos).add(sunOffset);
