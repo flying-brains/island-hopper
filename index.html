@@ -11825,7 +11825,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   {
     const zone = $('stickZone'), base = $('stickBase'), knob = $('stickKnob');
     const R = 52;
-    let id = null, ox = 0, oy = 0;
+    let id = null, ox = 0, oy = 0, kx = 0, ky = 0;   // ox, oy = 누른 자리(중립) · kx, ky = 화면 끝이라 받침을 안쪽에 그린 만큼
     const home = () => {
       const r = zone.getBoundingClientRect();
       base.style.left = '96px'; base.style.top = (r.height - 96) + 'px';
@@ -11838,7 +11838,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       let dx = cx - ox, dy = cy - oy;
       const d = Math.hypot(dx, dy);
       if (d > R) { dx *= R / d; dy *= R / d; }
-      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      knob.style.transform = `translate(${dx + kx}px, ${dy + ky}px)`;
       stickAx.x = shape(dx / R); stickAx.y = shape(-dy / R);
     };
     const release = () => { id = null; stickAx.x = stickAx.y = 0; home(); };
@@ -11847,9 +11847,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       if (id !== null) return;
       id = e.pointerId;
       const r = zone.getBoundingClientRect();
-      ox = Math.max(r.left + 64, Math.min(r.right - 64, e.clientX));
-      oy = Math.max(r.top + 64, Math.min(r.bottom - 64, e.clientY));
-      base.style.left = (ox - r.left) + 'px'; base.style.top = (oy - r.top) + 'px';
+      ox = e.clientX; oy = e.clientY;   // 화면 끝 가까이 눌러도 누른 자리가 중립 (예전엔 받침 위치가 중립이라 손을 대기만 해도 한쪽으로 쏠림)
+      const bx = Math.max(r.left + 64, Math.min(r.right - 64, ox)), by = Math.max(r.top + 64, Math.min(r.bottom - 64, oy));
+      kx = ox - bx; ky = oy - by;
+      base.style.left = (bx - r.left) + 'px'; base.style.top = (by - r.top) + 'px';
       base.classList.add('act');
       move(e.clientX, e.clientY);
       try { zone.setPointerCapture(id); } catch (_) {}
@@ -11866,7 +11867,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   {
     const zone = $('stick2Zone'), base = $('stick2Base'), knob = $('stick2Knob');
     const R = 52;
-    let id = null, ox = 0, oy = 0;
+    let id = null, ox = 0, oy = 0, kx = 0, ky = 0;   // ox, oy = 누른 자리(중립) · kx, ky = 화면 끝이라 받침을 안쪽에 그린 만큼
     const home = () => {
       const r = zone.getBoundingClientRect();
       base.style.left = (r.width - 100) + 'px'; base.style.top = (r.height - 96) + 'px';
@@ -11878,7 +11879,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       let dx = cx - ox, dy = cy - oy;
       const d = Math.hypot(dx, dy);
       if (d > R) { dx *= R / d; dy *= R / d; }
-      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      knob.style.transform = `translate(${dx + kx}px, ${dy + ky}px)`;
       stick2Ax.x = shape(dx / R); stick2Ax.y = shape(-dy / R);
     };
     const release = () => { id = null; stick2Ax.x = stick2Ax.y = 0; home(); };
@@ -11887,9 +11888,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       if (id !== null) return;
       id = e.pointerId;
       const r = zone.getBoundingClientRect();
-      ox = Math.max(r.left + 64, Math.min(r.right - 64, e.clientX));
-      oy = Math.max(r.top + 64, Math.min(r.bottom - 64, e.clientY));
-      base.style.left = (ox - r.left) + 'px'; base.style.top = (oy - r.top) + 'px';
+      ox = e.clientX; oy = e.clientY;   // 화면 끝 가까이 눌러도 누른 자리가 중립 (예전엔 받침 위치가 중립이라 손을 대기만 해도 한쪽으로 쏠림)
+      const bx = Math.max(r.left + 64, Math.min(r.right - 64, ox)), by = Math.max(r.top + 64, Math.min(r.bottom - 64, oy));
+      kx = ox - bx; ky = oy - by;
+      base.style.left = (bx - r.left) + 'px'; base.style.top = (by - r.top) + 'px';
       base.classList.add('act');
       move(e.clientX, e.clientY);
       try { zone.setPointerCapture(id); } catch (_) {}
