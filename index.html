@@ -1991,7 +1991,60 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     Object.assign(g.userData, { mats: [M.sail, M.sail2], exhaust: [] });
     return g;
   }
-  const models = { trainer: buildTrainer(), a10: buildA10(), ah64: buildApache(), cl415: buildWaterBomber(), v22: buildOsprey(), glider: buildHangGlider(), md500: buildMD500() };
+
+  // 윙수트 점퍼 + 램에어 낙하산(캐노피). 엎드린 비행 자세 기준: +z 머리, +y 등, +x 왼쪽
+  // pose(u, e): u = 몸을 세운 정도(0 엎드림 · 1 섬), e = 낙하산이 펴진 정도
+  function buildWingsuit() {
+    const g = new THREE.Group();
+    const M = {
+      suit: gloss(0x24262b, 12, 0x0a0a0a), helm: gloss(0xf2c230, 70, 0x444444), visor: gloss(0x15181c, 90, 0x888888), skin: gloss(0xe0b48a, 8, 0x050505),
+      wing: new THREE.MeshPhongMaterial({ color: 0xff4a1a, shininess: 25, specular: 0x222222, side: THREE.DoubleSide }),
+      wing2: new THREE.MeshPhongMaterial({ color: 0xf2f2ee, shininess: 25, specular: 0x222222, side: THREE.DoubleSide }),
+      can: [0xff4a1a, 0xf2f2ee, 0x1f5fa8].map(c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide })),
+    };
+    const body = new THREE.Group(); g.add(body);
+    const add = (geo, mat, x, y, z, par = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; par.add(m); return m; };
+    const rodGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
+    const rod = (a, b, r, mat) => { const m = add(rodGeo, mat, 0, 0, 0); m.position.copy(a).add(b).multiplyScalar(0.5); m.scale.set(r, a.distanceTo(b), r); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3().subVectors(b, a).normalize()); return m; };
+    const tri = (pts, mat) => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts.flatMap(v => [v.x, v.y, v.z]), 3)); geo.computeVertexNormals(); return add(geo, mat, 0, 0, 0); };
+    add(new THREE.BoxGeometry(0.4, 0.24, 0.72), M.suit, 0, 0, 0.12);              // 몸통
+    add(new THREE.BoxGeometry(0.32, 0.13, 0.36), M.suit, 0, 0.18, 0.06);          // 낙하산 가방(컨테이너)
+    add(new THREE.SphereGeometry(0.14, 12, 10), M.helm, 0, 0.03, 0.64);            // 헬멧
+    add(new THREE.SphereGeometry(0.1, 10, 8), M.visor, 0, -0.03, 0.7).scale.set(1.1, 0.7, 0.8);
+    const sh = [1, -1].map(s => new V3(s * 0.2, 0.02, 0.4)), hand = [1, -1].map(s => new V3(s * 0.86, 0.02, 0.15));
+    const hip = [1, -1].map(s => new V3(s * 0.13, 0, -0.25)), foot = [1, -1].map(s => new V3(s * 0.33, 0.02, -1.05));
+    for (let i = 0; i < 2; i++) {
+      rod(sh[i], hand[i], 0.05, M.suit); rod(hip[i], foot[i], 0.075, M.suit);
+      add(new THREE.SphereGeometry(0.05, 6, 5), M.skin, hand[i].x, hand[i].y, hand[i].z);
+      const s = i ? -1 : 1, tr = new V3(s * 0.5, 0, -0.22), hp2 = new V3(s * 0.19, 0, -0.3);
+      tri([sh[i], hand[i], tr, sh[i], tr, hp2], M.wing);                          // 팔 날개 (어깨 · 손 · 옆구리)
+      tri([hand[i], new V3(s * 0.78, 0, 0.0), tr], M.wing2);                     // 날개 끝 흰 띠
+    }
+    const cr = new V3(0, 0.01, -0.28), mid = new V3(0, 0.01, -0.98);
+    tri([cr, foot[0], mid, cr, mid, foot[1]], M.wing);                            // 다리 날개 (가랑이 · 두 발 사이)
+    // 낙하산: 9칸 아치 · 폭 8.4 m · 시위 3 m, 줄은 어깨의 라이저로 모임
+    const can = new THREE.Group(); g.add(can);
+    const NC = 9, SPAN = 8.4, RA = 7, CH = 3, lv = [];
+    for (let c = 0; c < NC; c++) {
+      const a = ((c + 0.5) / NC - 0.5) * SPAN / RA;
+      const cell = new THREE.Mesh(new THREE.BoxGeometry(SPAN / NC * 0.97, 0.5, CH), M.can[c === 4 ? 2 : c % 2]);
+      cell.position.set(Math.sin(a) * RA, Math.cos(a) * RA - RA, 0); cell.rotation.z = -a; cell.castShadow = true; can.add(cell);
+      for (const zz of [CH * 0.42, 0, -CH * 0.4]) lv.push(new V3(Math.sin(a) * (RA - 0.25), Math.cos(a) * (RA - 0.25) - RA, zz), new V3(Math.sign(a || 1) * 0.22, -6.55, 0.05));
+    }
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lv), new THREE.LineBasicMaterial({ color: 0x30343a, transparent: true, opacity: 0.55 }));
+    can.add(lines);
+    g.userData.pose = (u, e) => {
+      body.rotation.x = -u * Math.PI / 2;
+      const k = e * e * (3 - 2 * e);
+      can.visible = e > 0.02; lines.visible = e > 0.35;
+      can.scale.set(0.2 + 0.8 * k, Math.max(0.05, k), 0.25 + 0.75 * k); can.position.y = 0.6 + 6.6 * k;
+    };
+    g.userData.hurt = on => { body.rotation.z = on ? 1.15 : 0; };
+    g.userData.pose(0, 0);
+    Object.assign(g.userData, { mats: [M.wing], exhaust: [] });
+    return g;
+  }
+  const models = { trainer: buildTrainer(), a10: buildA10(), ah64: buildApache(), cl415: buildWaterBomber(), v22: buildOsprey(), glider: buildHangGlider(), md500: buildMD500(), wingsuit: buildWingsuit() };
   Object.values(models).forEach(m => plane.add(m));
 
   // 기체별 비행 특성 (아케이드용)
@@ -2009,6 +2062,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   // V-22 헬기 모드(나셀 45° 넘게 세움): 실제 헬기 모드 최고 약 185 km/h · 아파치보다 느리고 무거움
   // 행글라이더(무한 비행 전용): 실제 30 ~ 80 km/h · 엔진 · 부스트 없음. 바를 밀면 천천히 떠오름(상승 기류를 타는 느낌)
   SPECS.glider = { name: '행글라이더', base: 14, boost: 14, turn: 0.45, pitch: 0.2, cam: 13, up: 3.4, gunY: 0, gunZ: 1, glider: true };
+  // 윙수트(미션 전용): 속도 · 자세는 updateWing에서 직접 계산. cam · up은 비행 단계마다 바꿈
+  SPECS.wingsuit = { name: '윙수트', base: 44, boost: 44, turn: 0.6, pitch: 0.3, cam: 6.5, up: 1.5, gunY: 0, gunZ: 0.5, wing: true };
   const V22H = { name: 'V-22 오스프리', base: 24, boost: 40, turn: 0.95, pitch: 0.36, cam: 30, up: 8, gunY: -1, gunZ: 7, heli: true, tilt: true };
   let craft = 'trainer';
   try { const s = localStorage.getItem('islandHopperCraft'); if (s === 'a10' || s === 'ah64' || s === 'cl415' || s === 'v22' || s === 'glider' || s === 'md500') craft = s; } catch (_) {}
@@ -3851,7 +3906,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         }),
       };
       const pg = new THREE.PlaneGeometry(1, 1, 10, 4); pg.rotateX(-Math.PI / 2);   // 잘게 나눔: 로그 깊이 버퍼에선 큰 삼각형 한가운데가 땅 밑으로 묻힘
-      const parked = [];
+      const parked = []; MET.futs = [];
       for (const kind of ['fut', 'bas', 'park']) {
         const list = fac.filter(f => f.kind === kind);
         if (!list.length) continue;
@@ -3860,6 +3915,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
           const k = kOf(f.z), yaw = Math.atan2(metRd(f.z), 1), x = metRc(f.z) + f.side * (metHw(f.z) + f.s) * k;
           qq.setFromAxisAngle(metY, yaw + Math.PI / 2); sc.set(f.len, 1, f.wd); m4.compose(new V3(x, 1.68, f.z), qq, sc); im.setMatrixAt(n, m4);
           const ax = Math.sin(yaw), az = Math.cos(yaw), nx = az * f.side, nz = -ax * f.side;   // 강 방향 · 강에서 바깥 방향
+          if (kind === 'fut') MET.futs.push({ x, z: f.z, yaw, side: f.side });
           if (kind === 'park') for (let c = 0; c < 18; c++) for (const row of [-1, 1]) {
             if (hash(f.z * 3 + c | 0, row + 9) < 0.35) continue;
             const u = -f.len / 2 + 2 + c * 2.6, v = row * 4.4;
@@ -6072,6 +6128,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const MISSIONS = [
     { id: 'i1', ch: '비행 면허', map: 'island', type: 'rings', craft: 'trainer', waterStart: true, name: '면허 1 · 기초 비행', desc: '물 위에서 이륙해 곧게 날며 링 몇 개를 지난 뒤, 큰 링을 따라 섬 위를 완만하게 돌며 납니다.', pts: () => lic1Course(), startRun: true, R: 20, loop: false },
     { id: 'i3', ch: '비행 면허', map: 'island', type: 'rings', craft: 'trainer', land: true, name: '면허 2 · 섬 일주', desc: '링 12개로 섬을 한 바퀴 돈 뒤, 부표 구역에 물 위로 내려앉습니다. 통과하면 A-10이 열립니다.', pts: () => ringPos.island, R: 14, loop: true },
+    // 윙수트: 비행 면허 2를 통과하면 열림. 강변 도시 초고층(520 m) 옥상에서 BASE 점프 → 링 → 지시에 따라 낙하산 → 둔치 풋살장 목표 원에 착지
+    { id: 'ws1', ch: '윙수트', branch: 'wing', map: 'metro', type: 'rings', wing: true, craft: 'wingsuit', R: 15, loop: false, pts: () => wingPts(), t2: 170, t3: 120, name: '윙수트 · 초고층 베이스 점프', desc: '초고층 타워(520 m) 옥상 발판에서 뛰어내려 윙수트로 활강하며 링을 지나고, 신호가 나오면 낙하산을 펴서 강가 풋살장의 목표 원에 내려앉습니다. 부딪히면 다칩니다.' },
     // 헬기 면허 (MD 500 고정): 과제를 차례로 — 호버링 · 착륙 · 재출발 · 통과 지점. 처음부터 열림
     { id: 'hl1', ch: '헬기 면허', branch: 'heli', map: 'island', type: 'drill', craft: 'md500', name: '헬기 면허 1 · 조작 익히기', desc: '헬기 조작을 한 가지씩 차례로 익히는 연습입니다. 이륙 → 높이 맞추기 → 제자리 회전 → 앞으로 · 옆으로 이동 → 착륙 → 전진 비행 → 다시 멈춰 헬리패드에 착륙. 화면 아래 안내만 따라 하면 됩니다.', drill: 'tut', nSteps: 10, t2: 260, t3: 170 },
     { id: 'hl2', ch: '헬기 면허', branch: 'heli', map: 'island', type: 'drill', craft: 'md500', name: '헬기 면허 2 · 산악 착륙과 저공 호버링', desc: '통과 지점을 따라 낮게 날아 언덕 위 착륙장에 내리고, 재출발해 바다 위에 낮게 떠 있다가 헬리패드로 돌아옵니다.', drill: 'mount', nSteps: 7, t2: 300, t3: 200 },
@@ -6165,12 +6223,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }
   // 미션 메뉴 분류: 면허(처음부터) → 면허 2 통과 시 소방 · 전투 → 아파치 해금(별 12개) 시 구조
   const MCATS = [
-    { id: 'lic', name: '면허', icon: '🎓', note: '경비행기 · 헬기 면허를 땁니다. 비행 면허 2를 통과하면 소방 · 전투 미션이 열립니다.' },
+    { id: 'lic', name: '면허', icon: '🎓', note: '경비행기 · 헬기 면허를 땁니다. 비행 면허 2를 통과하면 윙수트 · 소방 · 전투 미션이 열립니다.' },
     { id: 'fire', name: '소방', icon: '🔥', note: '소방 수상기로 바다에서 물을 퍼 담아 산불을 끕니다. 비무장.' },
     { id: 'rescue', name: '구조', icon: '🆘', note: 'V-22 틸트로터로 고립된 사람을 태워 기지로 데려옵니다. 비무장.' },
     { id: 'combat', name: '전투', icon: '🎯', note: 'A-10 · 아파치로 섬 · 도시 · 바다의 적을 상대합니다.' },
   ];
-  const catOf = m => m.branch === 'fire' ? 'fire' : m.branch === 'rescue' ? 'rescue' : m.ch === '비행 면허' || m.ch === '헬기 면허' ? 'lic' : 'combat';
+  const catOf = m => m.branch === 'fire' ? 'fire' : m.branch === 'rescue' ? 'rescue' : m.ch === '비행 면허' || m.ch === '헬기 면허' || m.ch === '윙수트' ? 'lic' : 'combat';
   const catOpen = c => c === 'lic' || (c === 'rescue' ? ahOpen() : a10Open());
   const catLock = c => c === 'rescue' ? (a10Open() ? `🔒 별 ${AH_NEED}개` : '🔒 면허 2 통과') : '🔒 면허 2 통과';
   let mcat = null;
@@ -6211,7 +6269,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     return { t2: Math.round(L / (b * 0.9) * (m.p2 || 1)), t3: Math.round(L / (b * 1.2) * (m.p3 || 1)) };
   }
   // 쉬움은 이동 거리에 여유를 줘 ★★ 기준 시간을 30% 늘림 (★★★은 보통 이상에서만)
-  const parOf = m => { if (m.type === 'rings') return ringPar(m); const f = ferryT(m); return { t2: Math.round(m.t2 * (diff === 'easy' ? 1.3 : 1)) + f, t3: m.t3 + f }; };   // 링 코스는 ringPar가 m.p2 · m.p3(코스별 난이도 배율)를 반영
+  const parOf = m => { if (m.wing) return { t2: m.t2, t3: m.t3 }; if (m.type === 'rings') return ringPar(m); const f = ferryT(m); return { t2: Math.round(m.t2 * (diff === 'easy' ? 1.3 : 1)) + f, t3: m.t3 + f }; };   // 링 코스는 ringPar가 m.p2 · m.p3(코스별 난이도 배율)를 반영
 
   // ---------- 기체 강화 · 도색 ----------
   // 기체별 강화: 기체마다 모은 별 전부를 쓸 수 있음(기체끼리 별을 나눠 쓰지 않음). 기체 특성에 맞는 항목만
@@ -7108,6 +7166,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (m.type === 'rescue') { radio(RADIO_RF[m.id] || '구조 요청 접수. 연막이 피어오르는 노란 원에 내려앉아 생존자를 태워라.', '구조본부', false, 'start', 0, 1.2); return; }
     if (m.type === 'fire') { radio(RADIO_RF[m.id] || '산불 신고 접수. 바다에서 물을 퍼 담아 불길을 잡아라.', '산림청', false, 'start', 0, 1.2); return; }
     if (m.type === 'drill') { radio('헬기 면허 시험이다. 화면에 나오는 과제를 차례로 수행하라.', '교관', false, 'start', 0, 1.2); return; }
+    if (m.wing) { radio('점퍼, 발판 끝에 섰다. 카운트다운이 끝나면 뛰어내려 링을 따라 활강하라. 신호가 나오면 즉시 낙하산을 펴라.', '지상 요원', false, 'start', 0, 1.2); return; }
     if (m.type === 'rings') { radio(m.craft === 'trainer' ? '면허 시험이다. 링을 순서대로 통과하라.' : '코스가 열렸다. 링을 따라 비행하라.', '관제', false, 'start', 0, 1.2); return; }
     radio(RADIO_START[m.id] || (m.air ? '공중 표적 접근 중. 교전을 허가한다.' : '표적 구역 확인. 교전을 허가한다.'), '관제', false, 'start', 0, 1.2);
     const D = diffOn();
@@ -7342,6 +7401,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     return need;
   }
   function spawnAt(i) {
+    if (mission && mission.wing) return wingSpawn(i);
     if (runMode() === 'attack') return spawnAttack();
     if (runMode() === 'fire') return spawnFire();
     if (runMode() === 'rescue') { p.pos.set(padPos.x, AF.y + 60, padPos.z); p.yaw = 0; nac = nacT = 1; return finishSpawn(); }
@@ -8338,6 +8398,285 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     models.glider.userData.shift(gsh.x, gsh.z);
   }
 
+
+  // ---------- 윙수트 BASE 점프 ----------
+  // 실제 윙수트 참고: 최적 활공비 약 2.7 : 1 (수평 약 34 m/s · 하강 약 12.6 m/s ≈ 시속 130 km). 기수를 숙이면 210 km/h 넘게 급강하하고,
+  // 들면 느려지며 가파르게 가라앉음(실속). 뛰어내린 직후는 수트에 공기가 차지 않아 거의 자유낙하 → 다이브에서 빠져나오며 출발 고도 200 m 가까이를 씀.
+  // 선회는 어깨를 기울여(뱅크) 양력 방향을 돌림 → 반경 150 m 남짓, 선회하면 더 가라앉음.
+  // 낙하산은 BASE용 램에어 캐노피: 전진 약 11 m/s · 하강 약 3.7 m/s. 펼치는 데 약 2.5초, 그동안 30 m쯤 떨어짐.
+  // 양쪽 브레이크(↑)는 느려지고, 땅 가까이서 확 당기면(플레어) 속도가 양력으로 바뀌어 잠깐 거의 뜸 → 사뿐히 착지. 앞 라이저(↓)는 빠르게 내려감.
+  const WK = 0.0112, WCL = a => a < 0.5 ? 0.12 + 2 * a : 1.12 - 1.5 * (a - 0.5), WCD = a => 0.13 + 1.6 * a * a;
+  const WT_R = 18;   // 목표 원 반지름
+  const WS = { ph: -1, t: 0, v: new V3(), a: 0.25, bank: 0, inf: 0, open: 0, vf: 11, vy: -3.7, ok: false, landD: null, lastFl: 0, hurt: false, done: false, smT: 0, flareT: 0 };
+  let wingC = null, wingO = null, wsPrev = 'trainer';
+  const wR = new V3(), wU = new V3(), wL = new V3(), wH = new V3(), wSm = new V3();
+  // 코스: 초고층 옥상 → 활공 링 → 강 위 낙하산 지점(목표에서 360 m, 지면 위 175 m) → 둔치 풋살장. 빌딩과 25 m 넘게 떨어지고, 선회 반경 240 m 이상
+  function wingCourse(rl = 0) {
+    const ST = MET.supertall, roof = metTop(ST.x + 8, ST.z + 8);
+    const side = Math.sign(ST.x - metRc(ST.z)) || 1;
+    const courts = (MET.futs || []).filter(f => f.side === side).sort((a, b) => Math.hypot(a.x - ST.x, a.z - ST.z) - Math.hypot(b.x - ST.x, b.z - ST.z)).slice(0, 6);
+    const clr = (x, y, z) => { let m = 1e9; for (const [ox, oz] of [[0, 0], [18, 0], [-18, 0], [0, 18], [0, -18], [13, 13], [-13, 13], [13, -13], [-13, -13]]) m = Math.min(m, y - metTop(x + ox, z + oz)); return m; };
+    // 빔 탐색: 50 m씩 활공(활공비 2.2, 한 걸음에 최대 ±20° 선회 = 선회반경 약 145 m), 빌딩 사이 25 m 이상 여유
+    const G = 2.2, STP = 50, TURNS = [-0.35, -0.175, 0, 0.175, 0.35];
+    const exits = [];   // 옥상에서 뛰어내릴 수 있는 방향 (이탈 궤적이 주변 빌딩과 충분히 떨어진 쪽)
+    for (let ea = 0; ea < 360; ea += 5) {
+      const h = ea * Math.PI / 180; let mE = 1e9;
+      for (let sl = 40; sl <= 190; sl += 10) mE = Math.min(mE, clr(ST.x + Math.sin(h) * sl, roof - 195 * Math.pow(sl / 190, 0.55), ST.z + Math.cos(h) * sl));
+      if (mE >= [40, 28, 15][rl]) exits.push({ h, mE });
+    }
+    const canopyOK = (x, y, z, T, gT) => {
+      for (let u = 0; u <= 0.9; u += 0.03) { const xx = x + (T.x - x) * u, zz = z + (T.z - z) * u, yy = y - 30 + (gT + 4 - y + 30) * u; if (yy - metTop(xx, zz) < 12 || metHit(xx, yy, zz) || metHit(xx, yy - 10, zz)) return false; }
+      return true;
+    };
+    let best = null;
+    for (const T of courts) {
+      const gT = Math.max(metH(T.x, T.z), 0), y0 = roof - 195, N = Math.round((y0 - (gT + 150)) * G / STP);
+      if (N < 4) continue;
+      let beam = exits.map(e => ({ x: ST.x + Math.sin(e.h) * 190, z: ST.z + Math.cos(e.h) * 190, h: e.h, mc: e.mE, path: [], e }));
+      for (let k = 1; k <= N && beam.length; k++) {
+        const y = y0 - k * STP / G, rem = (N - k) * STP, nb = new Map();
+        for (const b of beam) for (const dt of TURNS) {
+          const h = b.h + dt, x = b.x + Math.sin(h) * STP, z = b.z + Math.cos(h) * STP;
+          const c = Math.min(clr(x, y, z), clr((x + b.x) / 2, y + STP / G / 2, (z + b.z) / 2));
+          if (c < [25, 15, 8][rl]) continue;
+          const d = Math.hypot(T.x - x, T.z - z), sc = Math.max(0, d - 380 - rem) * 10 + Math.abs(d - 350 - rem) * 0.15 + Math.abs(dt) * 4 - Math.min(c, 80) * 0.05;
+          const key = Math.round(x / 25) + ',' + Math.round(z / 25) + ',' + Math.round(h / 0.175);
+          const o = nb.get(key);
+          if (!o || sc < o.sc) nb.set(key, { x, z, h, mc: Math.min(b.mc, c), path: b.path.concat([[x, y, z]]), e: b.e, sc });
+        }
+        beam = [...nb.values()].sort((a, b) => a.sc - b.sc).slice(0, 250);
+      }
+      for (const b of beam) {
+        const d = Math.hypot(T.x - b.x, T.z - b.z); if (d < 230 || d > 470) continue;
+        const D = new V3(b.x, y0 - N * STP / G, b.z);
+        if (!canopyOK(D.x, D.y, D.z, T, gT)) continue;
+        const sc = b.sc + (metH(D.x, D.z) < -0.5 ? 0 : 20) - Math.min(b.mc, 80) * 0.3 + Math.hypot(T.x - ST.x, T.z - ST.z) * 0.01;
+        if (!best || sc < best.sc) best = { sc, T, D, gT, b };
+      }
+    }
+    if (!best) { console.warn('wingCourse: no path', rl); return rl < 2 ? wingCourse(rl + 1) : null; }
+    const { T, D, gT, b } = best, h0 = new V3(Math.sin(b.e.h), 0, Math.cos(b.e.h)), R1 = new V3(ST.x + h0.x * 190, roof - 195, ST.z + h0.z * 190);
+    const poly = [R1.clone(), ...b.path.map(q => new V3(q[0], q[1], q[2]))];
+    const L2 = (poly.length - 1) * STP, n = Math.max(3, Math.round(L2 / 115)), pts = [R1.clone()];
+    for (let k = 1; k <= n; k++) {
+      const sl = L2 * k / n, i = Math.min(poly.length - 2, Math.floor(sl / STP)), u = sl / STP - i;
+      pts.push(poly[i].clone().lerp(poly[i + 1], u));
+    }
+    pts[pts.length - 1].copy(D);
+    const edge = 12 / Math.max(Math.abs(h0.x), Math.abs(h0.z)), yaw0 = Math.atan2(h0.x, h0.z);   // 옥상(24 m 정사각형) 가장자리
+    return { seed: metSeed, pts, T: new V3(T.x, gT, T.z), tyaw: T.yaw, D, h0, yaw0, roof, ST, edge,
+      stand: new V3(ST.x + h0.x * (edge + 4.3), roof + 0.06 + 1.05, ST.z + h0.z * (edge + 4.3)), dyaw: Math.atan2(T.x - D.x, T.z - D.z) };
+  }
+  // 발판 · 목표 원 · 연막 기둥 · 부상 표시 (한 번 만들고 미션마다 옮김)
+  function wingObjs() {
+    if (!wingO) {
+      const plat = new THREE.Group(), gm = new THREE.MeshLambertMaterial({ color: 0x8a8f96 }), ym = new THREE.MeshLambertMaterial({ color: 0xf2c230 });
+      const board = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.22, 5.4), gm); board.position.set(0, -0.05, 2.7); board.castShadow = true; plat.add(board);
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.24, 0.3), ym); tip.position.set(0, -0.04, 5.3); plat.add(tip);
+      for (const sx of [-0.78, 0.78]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 4.2), gm); rail.position.set(sx, 1.0, 2.1); plat.add(rail);
+        for (const zz of [0.1, 2.1, 4.1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.0, 0.06), gm); post.position.set(sx, 0.5, zz); plat.add(post); }
+      }
+      scene.add(plat);
+      const tgt = new THREE.Group();
+      const mk = (geo, hex, op, y) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: op, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); geo.rotateX(-Math.PI / 2); m.position.y = y; tgt.add(m); return m; };
+      mk(new THREE.RingGeometry(WT_R - 1, WT_R, 64, 2), 0xffffff, 0.95, 0.12);
+      mk(new THREE.RingGeometry(7.4, 8.4, 48, 2), 0xffffff, 0.95, 0.13);
+      mk(new THREE.CircleGeometry(WT_R - 1, 64, 0, Math.PI * 2), 0xff5a1a, 0.28, 0.1);
+      mk(new THREE.CircleGeometry(3, 32), 0xffd23a, 0.95, 0.14);
+      const sockP = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 7, 6), gm); sockP.position.set(WT_R + 6, 3.5, 0); tgt.add(sockP);
+      const sock = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.6, 10, 1, true), new THREE.MeshLambertMaterial({ color: 0xff6a12, side: THREE.DoubleSide })); sock.rotation.z = Math.PI / 2; sock.position.set(WT_R + 7.3, 6.7, 0); tgt.add(sock);
+      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 160, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      beacon.position.y = 80; tgt.add(beacon);
+      scene.add(tgt);
+      const hurt = new THREE.Group();
+      const hring = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.7, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      hring.position.y = 0.05; hurt.add(hring);
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.beginPath(); c.arc(32, 32, 30, 0, 6.3); c.fill(); c.fillStyle = '#e8202a'; c.fillRect(25, 10, 14, 44); c.fillRect(10, 25, 44, 14); }
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthWrite: false, fog: false })); spr.scale.setScalar(1.3); spr.position.y = 2.6; hurt.add(spr);
+      scene.add(hurt);
+      wingO = { plat, tgt, beacon, hurt, hring, spr };
+    }
+    const C = wingC;
+    wingO.plat.position.set(C.ST.x + C.h0.x * C.edge, C.roof, C.ST.z + C.h0.z * C.edge); wingO.plat.rotation.y = C.yaw0;
+    wingO.tgt.position.set(C.T.x, Math.max(C.T.y, 1.62), C.T.z); wingO.tgt.rotation.y = C.tyaw;
+    wingO.plat.visible = wingO.tgt.visible = true; wingO.beacon.visible = false; wingO.hurt.visible = false;
+  }
+  function wingEnd() {
+    if (wingO) wingO.plat.visible = wingO.tgt.visible = wingO.hurt.visible = false;
+    WS.ph = -1; models.wingsuit.userData.hurt(false); models.wingsuit.userData.pose(0, 0);
+    if (craft === 'wingsuit') selectCraft(wsPrev && wsPrev !== 'wingsuit' ? wsPrev : 'trainer');
+  }
+  // 미션의 링 위치 (출격 · 다시 하기마다 상태도 처음으로)
+  function wingPts() {
+    WS.ok = false; WS.done = false; WS.landD = null; WS.ph = 0; WS.hurt = false;
+    if (!wingC || wingC.seed !== metSeed) wingC = wingCourse();
+    wingObjs();
+    return wingC.pts;
+  }
+  function wingSpawn(i) {
+    const C = wingC, ud = models.wingsuit.userData;
+    ud.hurt(false); if (wingO) wingO.hurt.visible = false;
+    WS.hurt = false; WS.t = 0; WS.bank = 0; WS.a = 0.25; WS.flareT = 0;
+    p.pitch = 0; p.roll = 0; p.yawV = 0; p.hover = false; p.water = false; p.takeoffT = 0; p.hp = PLAYER_HP;
+    if (WS.ok) {   // 낙하산을 편 뒤에 실패 → 목표에서 300 m 떨어진 곳, 지면 위 95 m에서 낙하산을 편 채로
+      p.yaw = C.dyaw; p.pos.set(C.T.x - Math.sin(p.yaw) * 300, C.T.y + 95, C.T.z - Math.cos(p.yaw) * 300);
+      WS.ph = 3; WS.open = 1; WS.vf = 11; WS.vy = -3.7; ud.pose(1, 1);
+    } else if (i === 0) {   // 옥상 발판 끝에 서서 카운트다운
+      p.pos.copy(C.stand); p.yaw = C.yaw0; WS.ph = 0; WS.lastFl = 0; p.preTO = true; ud.pose(1, 0);
+      hint('wing1', kb('🪂 윙수트: <kbd>↓</kbd> 기수를 숙이면 빨라지며 급강하 · <kbd>↑</kbd> 들면 느려지며 완만하게(너무 들면 실속) · <kbd>←</kbd><kbd>→</kbd> 어깨를 기울여 선회<br>신호가 나오면 <kbd>Space</kbd>로 낙하산 · 부딪히면 다칩니다',
+        '🪂 윙수트: 스틱을 밀면 빨라지며 급강하 · 당기면 느려지며 완만하게(너무 당기면 실속) · 좌우로 어깨를 기울여 선회<br>신호가 나오면 <kbd>B</kbd> 버튼으로 낙하산 · 부딪히면 다칩니다'), true);
+    } else {   // 링 i 앞 200 m, 활공 각도만큼 높은 곳에서 이미 날고 있는 상태로
+      const r = rings[i].position, pr = rings[i - 1].position, dir = new V3(r.x - pr.x, 0, r.z - pr.z).normalize();
+      p.pos.copy(r).addScaledVector(dir, -200); p.pos.y = r.y + 200 / 2.6;
+      p.yaw = Math.atan2(dir.x, dir.z); WS.ph = 1; WS.inf = 1; WS.t = 9; WS.v.copy(dir).multiplyScalar(34); WS.v.y = -12.6; ud.pose(0, 0);
+    }
+    p.speed = WS.ph === 1 ? 36 : WS.ph === 3 ? 11 : 0; p.vy = 0;
+    qFromEuler(); plane.visible = true; syncPlane(); snapCamera();
+  }
+  function wingDeployCall() {
+    WS.ok = true;
+    flash(kb('지금! 낙하산을 펴세요 · Space', '지금! 낙하산을 펴세요 · B 버튼'), true, 2.2);
+    radio('낙하산 펴! 지금!', '지상 요원', true, 'wdep', 0);
+    sfx.warn(true); buzz([40, 40, 40]);
+  }
+  // 충돌: hurt = 부상 장면(폭발 대신 사람이 쓰러지고 구급 표시), 아니면 결심 고도 · 착수 · 목표 밖 같은 실패
+  function wingCrash(msg, hurt) {
+    state = 'crash'; crashT = hurt ? 3.4 : 2.0; crashes++; addScore(-150);
+    WS.hurt = hurt; p.preTO = false;
+    const ud = models.wingsuit.userData;
+    if (hurt) {
+      const back = new V3(WS.v.x, 0, WS.v.z);
+      if (back.lengthSq() > 0.01) p.pos.addScaledVector(back.normalize(), -2.5);
+      const tH = metTop(p.pos.x, p.pos.z), gH = Math.max(metH(p.pos.x, p.pos.z), 0);
+      p.pos.y = (tH <= p.pos.y + 1.5 ? tH : gH) + 0.2;   // 옥상 위면 옥상에, 벽에 부딪혔으면 그 아래 길바닥에
+      p.pitch = 0; p.roll = 0; qFromEuler(); syncPlane();
+      ud.pose(0, 0); ud.hurt(true); plane.visible = true;
+      if (wingO) { wingO.hurt.position.copy(p.pos); wingO.hurt.position.y -= 0.15; wingO.hurt.visible = true; }
+      sfx.hit(); buzz([60, 40, 90]);
+      radio('점퍼 부상! 구조대 출동!', '지상 요원', true, 'whurt', 0);
+      flash(msg + ' · 부상', true, 2.6);
+    } else {
+      plane.visible = false;
+      flash(msg, true, 2.0); sfx.warn(false);
+    }
+    if (mission) hint('wcrash', '부딪히면 다쳐서, 결심 고도 아래로 내려가면 실패해서 직전 링 앞에서 다시 · 낙하산을 편 뒤의 실패는 낙하산을 편 채로 다시 · ★★★는 사고 없이');
+  }
+  function updateWing(dt, turn, climb) {
+    const S = SPECU.wingsuit, ud = models.wingsuit.userData;
+    WS.t += dt;
+    if (WS.ph === 0) {
+      const c = 3 - Math.floor(WS.t);
+      if (c !== WS.lastFl && c >= 1) { WS.lastFl = c; flash(`${c}…`, false, 0.9); sfx.tick(); }
+      ud.pose(1, 0); S.cam = 5.5; S.up = 1.3;
+      if (WS.t >= 3 || (WS.t > 0.6 && (keys.boost || Math.abs(climb) > 0.5))) {
+        WS.ph = 1; WS.t = 0; WS.inf = 0; p.preTO = false;
+        WS.v.set(Math.sin(p.yaw) * 3.6, 1.4, Math.cos(p.yaw) * 3.6);   // 발판 끝에서 앞으로 뛰어나감
+        flash('점프!', false, 1.2); buzz([30]);
+        radio('이탈 확인. 수트에 공기가 찰 때까지 몸을 쭉 펴라.', '지상 요원', false, 'wexit', 0, 0.8);
+      }
+      qFromEuler(); bodyAxes(); return;
+    }
+    if (WS.ph === 4) {   // 착지: 낙하산이 접히고 결과
+      ud.pose(1, Math.max(0, 1 - WS.t * 0.8));
+      if (WS.t > 1.8 && !WS.done) { WS.done = true; showResult('착지 성공!', ` 목표 중심에서 ${WS.landD.toFixed(1)} m · 링 ${ringN}개`); }
+      qFromEuler(); bodyAxes(); return;
+    }
+    const tH = Math.max(metH(p.pos.x, p.pos.z), 0);
+    if (WS.ph === 1) {
+      const aT = 0.25 + (climb > 0 ? climb * 0.3 : climb * 0.2) + (WS.t < 5 ? 0.15 * (1 - WS.t / 5) : 0);   // 뛰어내린 직후엔 몸을 펴 다이브에서 빠져나옴
+      WS.a += (aT - WS.a) * Math.min(1, dt * 2.5);
+      WS.bank += (-turn * 0.8 - WS.bank) * Math.min(1, dt * 2.2);
+      WS.inf = Math.min(1, WS.inf + dt / 1.5);
+      const v = WS.v, V = Math.max(0.5, v.length());
+      wH.copy(v).divideScalar(V);
+      wR.crossVectors(wH, AY); if (wR.lengthSq() < 1e-4) wR.set(-Math.cos(p.yaw), 0, Math.sin(p.yaw)); wR.normalize();
+      wU.crossVectors(wR, wH).normalize();
+      wL.copy(wU).multiplyScalar(Math.cos(WS.bank)).addScaledVector(wR, Math.sin(WS.bank));
+      const q = WK * V * V, Lf = q * WCL(WS.a) * WS.inf, Df = q * WCD(WS.a) * (0.55 + 0.45 * WS.inf);
+      v.y -= 9.81 * dt; v.addScaledVector(wL, Lf * dt).addScaledVector(wH, -Df * dt);
+      p.pos.addScaledVector(v, dt);
+      const hs = Math.hypot(v.x, v.z);
+      if (hs > 1) p.yaw = Math.atan2(v.x, v.z);
+      p.pitch = Math.atan2(v.y, hs) + WS.a * WS.inf; p.roll = WS.bank; p.speed = v.length(); p.vy = v.y;
+      ud.pose(Math.max(0, 1 - WS.t * 2.5), 0); S.cam = 6.5; S.up = 1.5;
+      if (keys.boost) {
+        if (WS.ok) { WS.ph = 2; WS.t = 0; WS.open = 0; flash('낙하산 전개!', false, 1.2); sfx.flare(); }
+        else if (msgT <= 0.05) flash('아직! 신호가 나오면 낙하산을 펴세요', true, 0.8);
+      } else if (WS.ok && msgT <= 0.05) flash(kb('낙하산! Space', '낙하산! B 버튼'), true, 0.5);
+      if (WS.ok && p.pos.y - tH < 45) return wingCrash('낙하산을 너무 늦게 폈습니다!', true);
+      if (!WS.ok && p.pos.y - tH < 80) return wingCrash('결심 고도(80 m) 아래로 내려갔습니다 · 링을 놓쳤습니다', false);
+    } else if (WS.ph === 2) {   // 펼쳐지는 중: 0.5초는 가방에서 빠져나오는 중, 그 뒤 급감속
+      WS.open = Math.min(1, WS.open + dt / 2.6);
+      const v = WS.v;
+      if (WS.t < 0.5) v.y -= 9.81 * dt * 0.4;
+      wH.set(Math.sin(p.yaw) * 11, -3.7, Math.cos(p.yaw) * 11);
+      v.lerp(wH, 1 - Math.exp(-dt * (WS.t < 0.5 ? 0.4 : 2.4)));
+      p.pos.addScaledVector(v, dt);
+      p.pitch += (0 - p.pitch) * Math.min(1, dt * 3); p.roll += (0 - p.roll) * Math.min(1, dt * 3);
+      p.speed = v.length(); p.vy = v.y;
+      ud.pose(Math.min(1, WS.open * 1.4), WS.open);
+      S.cam += (15 - S.cam) * Math.min(1, dt * 1.5); S.up += (5 - S.up) * Math.min(1, dt * 1.5);
+      if (WS.open >= 1) {
+        WS.ph = 3; WS.vf = Math.hypot(v.x, v.z); WS.vy = v.y;
+        hint('wcan', kb('낙하산: <kbd>←</kbd><kbd>→</kbd> 토글로 선회 · <kbd>↑</kbd> 양쪽 브레이크(느리게) · <kbd>↓</kbd> 앞 라이저(빠르게 내려감)<br><b>땅 5 m 위에서 <kbd>↑</kbd>를 끝까지 당겨 플레어</b>해야 사뿐히 내려앉습니다',
+          '낙하산: 스틱 좌우로 선회 · 당기면 양쪽 브레이크(느리게) · 밀면 앞 라이저(빠르게 내려감)<br><b>땅 5 m 위에서 스틱을 끝까지 당겨 플레어</b>해야 사뿐히 내려앉습니다'), true);
+      }
+    } else {   // 캐노피 비행
+      const b = Math.max(0, climb), f = Math.max(0, -climb);
+      const vf0 = WS.vf;
+      WS.vf += (11 - 4.5 * b + 3 * f - WS.vf) * Math.min(1, dt * 0.9);
+      const dec = Math.max(0, (vf0 - WS.vf) / Math.max(dt, 1e-3));   // 감속한 만큼 양력으로 (플레어)
+      const sinkT = 3.7 - 1.3 * b + Math.max(0, b - 0.9) * 15 + f * 2.4 + Math.abs(turn) * 1.4;
+      WS.vy += (-sinkT + dec * 0.95 - WS.vy) * Math.min(1, dt * 2.2);
+      p.yaw += turn * 0.5 * dt;
+      p.roll += (-turn * 0.32 - p.roll) * Math.min(1, dt * 2.5); p.pitch += (-f * 0.15 - p.pitch) * Math.min(1, dt * 2);
+      WS.v.set(Math.sin(p.yaw) * WS.vf, WS.vy, Math.cos(p.yaw) * WS.vf);
+      p.pos.addScaledVector(WS.v, dt);
+      p.speed = WS.vf; p.vy = WS.vy;
+      ud.pose(1, 1); S.cam = 15; S.up = 5;
+      const agl = p.pos.y - 1.05 - metTop(p.pos.x, p.pos.z);
+      if (agl < 7 && b < 0.7 && msgT <= 0.05) flash(kb('지금 플레어! ↑ 끝까지', '지금 플레어! 스틱을 끝까지 당기세요'), true, 0.5);
+      else if (msgT <= 0.05) flash(`목표까지 ${Math.round(Math.hypot(wingC.T.x - p.pos.x, wingC.T.z - p.pos.z))} m · 고도 ${Math.max(0, Math.round(agl))} m`, false, 0.5);
+    }
+    qFromEuler(); bodyAxes();
+    // 충돌 · 착지
+    const x = p.pos.x, z = p.pos.z, top = metTop(x, z), foot = p.pos.y - (WS.ph >= 2 ? 1.05 : 0.35);
+    if (WS.t > 0.3 || WS.ph !== 1) {
+      const hm = metHit(x, p.pos.y, z) || (WS.ph >= 2 && metHit(x, p.pos.y + 6, z));
+      if (hm) return wingCrash(hm === 'b' ? '건물에 부딪혔습니다!' : hm === 'w' ? '대관람차에 부딪혔습니다!' : hm === 'k' ? '비행선 · 열기구에 부딪혔습니다!' : '다리에 부딪혔습니다!', true);
+    }
+    if (foot > top) return;
+    if (top > tH + 1.5) return wingCrash(WS.ph >= 2 ? '건물 위에 떨어졌습니다!' : '건물에 부딪혔습니다!', true);
+    if (metH(x, z) < -0.3) return wingCrash('강에 빠졌습니다! · 목표 원에 내려앉으세요', false);
+    if (WS.ph === 1) return wingCrash('땅에 부딪혔습니다!', true);
+    if (WS.ph === 2) return wingCrash('낙하산이 다 펴지기 전에 땅에 닿았습니다!', true);
+    p.pos.y = top + 1.05;
+    const sink = -WS.vy;
+    if (sink > 3.4 || WS.vf > 9.6) return wingCrash(sink > 3.4 ? '너무 세게 내려앉았습니다 · 땅 가까이서 플레어' : '너무 빠르게 내려앉았습니다 · 땅 가까이서 플레어', true);
+    const d = Math.hypot(x - wingC.T.x, z - wingC.T.z);
+    if (d > WT_R) return wingCrash(`목표 원 밖에 내려앉았습니다 (${Math.round(d)} m)`, false);
+    WS.ph = 4; WS.t = 0; WS.landD = d; WS.v.set(0, 0, 0); p.speed = 0; p.vy = 0; p.roll = 0; p.pitch = 0;
+    addScore(Math.round(Math.max(0, 600 - d * 30)));
+    flash(`착지! 목표 중심에서 ${d.toFixed(1)} m`, false, 2.5); sfx.tick(); buzz([30]);
+    popText(d <= 3 ? '정확히 착지!' : '착지 성공!', 'gold');
+    radio(d <= 3 ? '완벽한 착지다!' : '착지 확인. 수고했다.', '지상 요원', false, 'wland', 0);
+    qFromEuler();
+  }
+  // 매 프레임: 목표 연막 · 부상 표시 깜빡임 · 부상 장면 카메라
+  function updateWingFx(dt) {
+    if (!wingO || !wingO.tgt.visible) return;
+    const tt = performance.now() / 1000;
+    wingO.beacon.visible = WS.ok && WS.ph < 4;
+    if (WS.ok && WS.ph < 4 && (WS.smT -= dt) <= 0) {
+      WS.smT = 0.2;
+      wSm.set(wingC.T.x + WT_R + 4, Math.max(wingC.T.y, 1.62) + 0.4, wingC.T.z);
+      puff(wSm, rnd(1.5) + 1.5, 6 + Math.random() * 3, rnd(1.5), 0xff6a1a, 3, 30, 0.9, 14, 20);
+    }
+    if (wingO.hurt.visible) { wingO.hring.scale.setScalar(1 + 0.25 * Math.sin(tt * 6)); wingO.spr.position.y = 2.6 + 0.2 * Math.sin(tt * 3); }
+    if (state === 'crash' && WS.hurt) { SPECU.wingsuit.cam = 8; SPECU.wingsuit.up = 4.5; }
+  }
+
   // ---------- V-22 나셀 전환 ----------
   // 실제 V-22는 나셀을 0°↔90° 돌리는 데 약 12초, 속도에 따라 돌릴 수 있는 각도가 정해짐(전환 회랑).
   // 여기서는 약 5초: 세울 때는 그 각도의 최고 속도보다 느려야, 눕힐 때는 최저 속도보다 빨라야 돌아감
@@ -9326,7 +9665,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     // 게이지를 다 쓰면 25%까지 다시 찰 때까지 잠김 (빈 게이지에서 켜졌다 꺼졌다 하며 화면이 떨리는 것 방지)
     if (p.energy <= 0.005) p.boostLock = true;
     else if (p.boostLock && p.energy >= 0.25) p.boostLock = false;
-    const boosting = keys.boost && !p.boostLock && dmod() !== 'noboost' && !sp.glider;
+    const boosting = keys.boost && !p.boostLock && dmod() !== 'noboost' && !sp.glider && !sp.wing;
     p.boost = boosting;
     p.energy = Math.min(1, Math.max(0, p.energy + (boosting ? -0.28 * upgMul.drain() : 0.1 * upgMul.charge()) * dt));
     const mT = upgMul.turn();
@@ -9402,6 +9741,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         ud.body.rotation.x += ((p.hover ? p.hvF : p.speed) / sp.boost * 0.2 - ud.body.rotation.x) * Math.min(1, dt * 2);
         ud.rotor.rotation.y += dt * 36; ud.tail.rotation.x += dt * 48;
       }
+    } else if (sp.wing) {
+      updateWing(dt, turn, climb);
     } else if (sp.glider) {
       updateGlider(dt, turn, climb, out);
     } else if (sim) {
@@ -9433,7 +9774,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       p.speed += (target - p.speed) * Math.min(1, dt * (boosting ? 1.6 : 0.8));
     }
 
-    if (!sp.heli && !sp.glider && !p.water && !p.ground) {
+    if (!sp.heli && !sp.glider && !sp.wing && !p.water && !p.ground) {
       fwd.copy(bFwd);
       p.pos.addScaledVector(fwd, p.speed * dt);
       if (p.takeoffT > 0) { p.takeoffT -= dt; p.pos.y += 5 * dt * Math.min(1, p.takeoffT); }   // 이륙 직후 살짝 띄워 줌
@@ -9446,10 +9787,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (craft === 'v22') ospreyVis(dt);
     syncPlane();
 
-    if (out && !p.water && msgT <= 0.1) flash('비행 구역 이탈 · 자동 회항', true, 0.6);
+    if (out && !sp.wing && !p.water && msgT <= 0.1) flash('비행 구역 이탈 · 자동 회항', true, 0.6);
     // 랜딩기어: 지상 · 이륙 직후 · 착륙 진입 중에만 내림
     models.a10.userData.gear.visible = !!p.ground || p.takeoffT > 0.8 || (landPh === 1 && Math.hypot(p.pos.x - AF.x, p.pos.z - AF.z) < 1800 && p.pos.y - AF.y < 160);
-    if (state === 'fly' && !p.water && !p.ground) {
+    if (state === 'fly' && !p.water && !p.ground && !sp.wing) {
       if (sp.heli && landPh === 1 && landLane && landLane.pad && p.pos.y < AF.y + 2.3 && Math.hypot(padPos.x - p.pos.x, padPos.z - p.pos.z) < 14) {
         p.pos.y = AF.y + GEAR[craft]; p.vy = 0; p.speed = 0; p.hover = false; p.ground = 'padDone'; p.landSink = -1; landingDone();
       } else if (!sp.heli && !sp.amphib && !sp.tilt && landPh === 1 && p.pos.y < AF.y + GEAR.a10 + 0.8 && (afUV(p.pos.x, p.pos.z, afQ), Math.abs(afQ.u) < AF.L / 2 + 2 && Math.abs(afQ.v) < AF.W / 2 + 2)) {
@@ -9481,6 +9822,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
 
     if (((((attackOn && !foesOn) || (fireOn && fireLive > 0)) && !landPh) || ((rescueOn || drillOn) && landPh !== 2)) && state === 'fly' && finishPending <= 0 && !p.preTO) courseT += dt;
     if (state === 'fly' && (mapId === 'endless' || mapId === 'metro') && !mission) { courseT += dt; travel += p.speed * dt; }
+    if (sp.wing && mission && !courseOn && state === 'fly' && WS.ph >= 1 && WS.ph < 4) courseT += dt;   // 링을 다 지난 뒤 낙하산 · 착지까지
     if (courseOn && state === 'fly') {
       if (!p.preTO) courseT += dt;
       const r = rings[next];
@@ -9497,7 +9839,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         const perfect = lateral < ringR * 0.35;
         perfStreak = perfect ? perfStreak + 1 : 0;
         if (perfect) { perfN++; p.energy = Math.min(1, p.energy + 0.2); sfx.tick(); addScore((60 + 20 * Math.min(perfStreak - 1, 4)) * (dmod() === 'perfect' ? 3 : 1)); popText(perfStreak > 1 ? `퍼펙트 ×${perfStreak}!` : '퍼펙트!', 'gold'); }
-        if (next === 1) hint('boost', kb('<kbd>Shift</kbd> 또는 <kbd>Space</kbd>를 누르고 있으면 부스트 · 링을 지나면 게이지가 찹니다', '<kbd>B</kbd> 버튼을 누르고 있으면 부스트 · 링을 지나면 게이지가 찹니다'));
+        if (next === 1 && !sp.wing) hint('boost', kb('<kbd>Shift</kbd> 또는 <kbd>Space</kbd>를 누르고 있으면 부스트 · 링을 지나면 게이지가 찹니다', '<kbd>B</kbd> 버튼을 누르고 있으면 부스트 · 링을 지나면 게이지가 찹니다'));
         if (next === 2 && mission) hint('stars', '빠르게, 추락 없이 끝낼수록 별이 늘어납니다 · 왼쪽 위 시간 칸에 <b>다음 별 기준</b>이 보입니다');
         if (next >= ringN) finishCourse();
         else flash(`${next} / ${ringN}`);
@@ -9511,6 +9853,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }
 
   function crash(msg = '추락!') {
+    if (craft === 'wingsuit') return wingCrash(msg, true);
     state = 'crash'; crashT = 2.0; crashes++; addScore(-150);
     p.ground = null; p.autoLand = false; p.hovPend = false; p.preTO = false;   // 땅 위에서 격추돼도 공중에서 재출발
     tank = 0; dropOn = false;
@@ -9558,7 +9901,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       // 별 계산 · 저장
       const par = parOf(mission);
       const dm = diffOn();
-      let stars = t <= par.t3 && crashes === 0 ? 3 : t <= par.t2 ? 2 : 1;
+      let stars = mission.wing ? (WS.landD <= 3 && crashes === 0 ? 3 : WS.landD <= 8 ? 2 : 1) : t <= par.t3 && crashes === 0 ? 3 : t <= par.t2 ? 2 : 1;
       if (dm === 'easy') stars = Math.min(stars, 2);
       const before = totalStars(), hadA10 = a10Open(), hadAH = ahOpen();
       const old = progress[mission.id] || { stars: 0, time: null };
@@ -9574,11 +9917,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       $('resBest').textContent = fmt(progress[mission.id].time);
       $('resCrash').textContent = crashes;
       const tips = [];
-      if (stars < 2) tips.push(`★★ ${fmt(par.t2)} 이내`);
-      if (stars < 3) tips.push(dm === 'easy' ? '★★★은 보통 이상 난이도에서' : `★★★ ${fmt(par.t3)} 이내 · 무추락`);
+      if (mission.wing) { if (stars < 2) tips.push('★★ 목표 중심 8 m 이내'); if (stars < 3) tips.push('★★★ 중심 3 m 이내 · 사고 없이'); }
+      else if (stars < 2) tips.push(`★★ ${fmt(par.t2)} 이내`);
+      if (!mission.wing && stars < 3) tips.push(dm === 'easy' ? '★★★은 보통 이상 난이도에서' : `★★★ ${fmt(par.t3)} 이내 · 무추락`);
       const gained = totalStars() - before;
       const unlockedPaint = PAINTS.find(pt => pt.need > before && pt.need <= totalStars());
-      $('resMsg').textContent = (!hadA10 && a10Open() ? `비행 면허 취득! 🔥 소방 · 🎯 전투 미션과 A-10 · 소방 수상기가 열렸습니다. 별 ${AH_NEED}개를 모으면 아파치와 🆘 구조 미션(V-22)도 열립니다. ` : '')
+      $('resMsg').textContent = (!hadA10 && a10Open() ? `비행 면허 취득! 🪂 윙수트 · 🔥 소방 · 🎯 전투 미션과 A-10 · 소방 수상기가 열렸습니다. 별 ${AH_NEED}개를 모으면 아파치와 🆘 구조 미션(V-22)도 열립니다. ` : '')
         + (!hadAH && ahOpen() ? 'AH-64 아파치 · V-22와 🆘 구조 미션이 열렸습니다! ' : '')
         + (dm === 'hard' ? '🔥 어려움 클리어! ' : '')
         + (gained > 0 ? `별 +${gained}! ` : '') + (unlockedPaint ? `'${unlockedPaint.name}' 도색이 열렸습니다. ` : '')
@@ -9621,7 +9965,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     gunSound(false);
     $('againBtn').focus();
   }
-  function finishCourse() { courseOn = false; if (mission && mission.land && !landPh) { startLanding(); return; } showResult('코스 완주!', ` 퍼펙트 ${perfN} / ${ringN}`); }
+  function finishCourse() { courseOn = false; if (mission && mission.wing) { wingDeployCall(); return; } if (mission && mission.land && !landPh) { startLanding(); return; } showResult('코스 완주!', ` 퍼펙트 ${perfN} / ${ringN}`); }
   function finishAttack() {
     if (mission && mission.land && !landPh) { startLanding(); return; }
     attackOn = false;
@@ -10411,7 +10755,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     camera.lookAt(p.pos.x + fwd.x * 12, p.pos.y + fwd.y * 12, p.pos.z + fwd.z * 12);
   }
   function updateCamera(dt) {
-    const simCam = ctrl === 'sim' && !spec().heli && !spec().glider && (state === 'fly' || state === 'pause');
+    const simCam = ctrl === 'sim' && !spec().heli && !spec().glider && !spec().wing && (state === 'fly' || state === 'pause');
     if (simCam) {
       // 시뮬레이션: 카메라가 기체 자세(뒤집힘 포함)를 따라감
       bodyAxes();
@@ -10800,6 +11144,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     foesOn = !mission && mapId === 'endless' && foesPref && hasMsl();
     resetCourse();
     groundStart();
+    if (mission && mission.wing) wingSpawn(0);   // 옥상 발판 끝에서 (groundStart가 지운 대기 상태를 다시)
     startPose = { pos: p.pos.clone(), yaw: p.yaw };
     state = 'fly';
     runPar = mission ? parOf(mission) : null;
@@ -10838,7 +11183,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (mapId !== m.map || (m.map === 'metro' && metSeed !== metSeedWant)) selectMap(m.map);
     $('bTitle').textContent = m.name;
     $('bDesc').textContent = (briefDaily ? `⚡ 오늘의 도전 「${DAILY_MODS[briefDaily.mod].name}」: ${DAILY_MODS[briefDaily.mod].desc} · 점수 ×${DAILY_MODS[briefDaily.mod].mul}. ` : '')
-      + (m.free ? '자유 비행 · ' : m.type === 'rings' ? '링 미션 · ' : m.type === 'fire' ? '산불 진화 · ' : m.type === 'rescue' ? '구조 수송 · ' : m.type === 'drill' ? '헬기 면허 · ' : '전투 미션 · ') + (m.waterStart ? '🛫 물 위에서 이륙 · ' : m.type === 'rescue' || m.type === 'drill' ? '🛫 헬리패드에서 수직 이륙 · ' : takeoffStart(m) ? '🛫 비행장에서 이륙 · ' : '') + (m.land ? '🛬 임무 후 착륙 · ' : '') + (crashLimit(m) ? `💥 추락 ${crashLimit(m)}번까지 재출발 · ` : '') + m.desc;
+      + (m.free ? '자유 비행 · ' : m.wing ? '🪂 윙수트 BASE 점프 · ' : m.type === 'rings' ? '링 미션 · ' : m.type === 'fire' ? '산불 진화 · ' : m.type === 'rescue' ? '구조 수송 · ' : m.type === 'drill' ? '헬기 면허 · ' : '전투 미션 · ') + (m.waterStart ? '🛫 물 위에서 이륙 · ' : m.type === 'rescue' || m.type === 'drill' ? '🛫 헬리패드에서 수직 이륙 · ' : takeoffStart(m) ? '🛫 비행장에서 이륙 · ' : '') + (m.land ? '🛬 임무 후 착륙 · ' : '') + (crashLimit(m) ? `💥 추락 ${crashLimit(m)}번까지 재출발 · ` : '') + m.desc;
     const fixed = missionCraft(m);
     if (fixed && !fixed.includes(craft)) selectCraft(fixed[0]);
     else if (!fixed && !craftOpen(craft)) selectCraft(craftOpen('a10') ? 'a10' : 'trainer');
@@ -10861,7 +11206,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     $('bTodNote').textContent = m.free ? '' : `${TOD_NAME[todOf(m)]} · 미션마다 정해져 있음`;
     applyTime(m.free ? todPref : todOf(m), false);
     flowT = FLOW_AT[tod] || 0; flowLast = ''; flowAcc = 1;
-    $('bCraftNote').textContent = m.craft === 'trainer' ? '면허 시험 · 경비행기 고정' : m.craft === 'ah64' ? '아파치 고정' : m.craft === 'cl415' ? '산불 진화 · 소방 수상기 고정' : m.craft === 'md500' ? '헬기 면허 · MD 500 고정' : m.craft === 'v22' ? '구조 수송 · V-22 고정' : m.type === 'attack' ? '전투 미션 · A-10 또는 아파치' : '';
+    $('bCraftNote').textContent = m.craft === 'wingsuit' ? '윙수트 · 낙하산 장비 고정' : m.craft === 'trainer' ? '면허 시험 · 경비행기 고정' : m.craft === 'ah64' ? '아파치 고정' : m.craft === 'cl415' ? '산불 진화 · 소방 수상기 고정' : m.craft === 'md500' ? '헬기 면허 · MD 500 고정' : m.craft === 'v22' ? '구조 수송 · V-22 고정' : m.type === 'attack' ? '전투 미션 · A-10 또는 아파치' : '';
     $('bMsl').hidden = m.type !== 'attack';
     if (m.type === 'attack') pickMissile(mslFor(m));
     $('bMslNote').textContent = mslNote();
@@ -10874,6 +11219,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const m = briefM;
     if (!m) return;
     if (m.free) { $('bStars').innerHTML = '<div class="mine">별 · 점수 · 시간 제한 없음 · 추락하면 그 자리 위에서 다시 출발합니다</div>'; return; }
+    if (m.wing) {
+      const pw = progress[m.id];
+      $('bStars').innerHTML = `<div><b>★</b>링을 모두 지나 목표 원(반지름 ${WT_R} m) 안에 착지</div><div><b>★★</b>목표 중심에서 8 m 이내</div><div><b>★★★</b>중심에서 3 m 이내 · 사고 없이</div>`
+        + `<div class="mine">${pw && pw.stars ? `내 기록 ${starStr(pw.stars)}` : '아직 기록이 없습니다'}</div>`;
+      return;
+    }
     const par = parOf(m);
     const goal = m.drill === 'tut' ? `연습 ${m.nSteps}단계를 차례로 (한 단계에 조작 하나씩)` : m.type === 'drill' ? `과제 ${m.nSteps}개를 차례로 (호버링 · 평행이동 · 착륙 · 재출발 · 헬리패드 귀환)` : m.type === 'rescue' ? (m.lz.sea ? `구명보트 ${m.lz.n}척에서 모두 끌어올린 뒤 헬리패드로 귀환` : m.lz.search ? `수색 구역 ${m.lz.n}곳에서 조난자를 찾아 태운 뒤 헬리패드로 귀환` : m.lz.evac ? `주민 ${m.lz.people}명을 모두 기지로 이송` : `구조 지점 ${m.lz.n}곳에 착륙해 태운 뒤 헬리패드로 귀환`) + ` · 총 ${m.lz.n * (m.lz.people || 3)}명 · V-22 정원 ${cabCapV()}명` + (m.fires ? ' · 불길이 구조 지점에 닿으면 실패' : '') : (m.land ? (spec().amphib ? '착수 구역에 내려앉기까지 · ' : '기지 착륙까지 · ') : '') + (m.type === 'rings' ? '링을 모두 통과' : m.type === 'fire' ? `불을 모두 끄기${m.fires.base ? ' (불길이 비행장에 닿으면 실패)' : m.fires.failAt ? ` (${m.fires.failAt}곳으로 번지면 실패)` : ''}` : m.waves ? `증원까지 모두 격파 (${m.waves.length + 1}단계)` : m.id === 'i8' ? '폭격 전에 격추' : m.air ? '적기 모두 격추' : '표적 모두 격파');
     const pr = progress[m.id];
@@ -11140,14 +11491,15 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   });
   $('listBtn').addEventListener('click', () => toMainMenu());
   function selectCraft(id) {
+    if (id === 'wingsuit' && craft !== 'wingsuit') wsPrev = craft;   // 미션이 끝나면 원래 기체로
     craft = id;
-    try { localStorage.setItem('islandHopperCraft', id); } catch (_) {}
+    try { if (id !== 'wingsuit') localStorage.setItem('islandHopperCraft', id); } catch (_) {}
     for (const k in models) models[k].visible = k === id;
     document.querySelectorAll('.opt[data-plane]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.plane === id)));
     p.hover = false; p.water = false; p.takeoffT = 0;
     updLevelBtn();
-    const gl = id === 'glider';   // 행글라이더는 부스트 없음
-    $('boostLbl').hidden = gl; $('boostBar').hidden = gl;
+    const gl = id === 'glider';   // 행글라이더는 부스트 없음 (윙수트는 부스트 버튼 = 낙하산)
+    $('boostLbl').hidden = gl || id === 'wingsuit'; $('boostBar').hidden = gl || id === 'wingsuit';
     document.querySelector('.tbtn[data-k="boost"]').hidden = gl;
     // 미사일: 아파치는 헬파이어만, A-10은 AIM-9 · AGM-65 (브리핑의 선택지도 바꿈)
     // 아파치는 세팅 두 가지(공대지 = 헬파이어, 공대공 = 스팅어, 둘 다 로켓 포함)
@@ -11253,7 +11605,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     $('result').hidden = true; $('pause').hidden = true;
     fireOn = false; fireClear(); tank = 0; dropOn = false; dropQ.length = 0;
     rescueOn = false; rescueClear(); nac = nacT = 0;
-    drillOn = false; drillClear(); ambClear();
+    drillOn = false; drillClear(); ambClear(); wingEnd();
     if (smokeS) { smokeS = 0; applySmoke(0); }
     courseOn = false; attackOn = false;
     if (foesOn) { foeReset(); foesOn = false; tanks = []; }
@@ -11702,6 +12054,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       updateWeapons(dt);
       const edt = p.preTO && state === 'fly' ? 0 : dt;   // 이륙 전엔 적이 움직이지 않음
       updateSams(edt); updateRockets(edt);
+      updateWingFx(dt);
       updateDrop(dt); updateFires(dt); updateRescue(dt); updateSmoke(dt); updateDrill(dt); updateAmb(dt); updateBurn(dt);
       updateDamage(dt);
       updateBullets(dt);
