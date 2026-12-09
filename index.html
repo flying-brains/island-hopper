@@ -6304,7 +6304,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const UPG_DEF = {
     turn:     { name: '조종성',      desc: '선회 · 피치 속도 +5%' },
     boost:    { name: '부스트',      desc: '소모 −11%, 충전 +9%' },
-    armor:    { name: '내구도',      desc: '받는 피해 −6%' },
+    armor:    { name: '내구도',      desc: '최대 내구도 +8% (충돌 · 거친 착지 · 피격에 더 버팀)' },
     gun:      { name: '기관포 냉각', desc: '발열 −11%' },
     mslCap:   { name: '미사일 적재', desc: '유도 미사일 +1발', max: 3 },
     mslRange: { name: '미사일 추적', desc: '락온 거리 · 추적 시간 +6%' },
@@ -6315,7 +6315,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   };
   // 최고 속도 강화는 없앰 (기체마다 선회 반경이 달라져 코너링 감각이 바뀌는 문제). 예전에 쓴 별은 돌아옴
   const COMBAT_UPG = ['turn', 'boost', 'armor', 'gun', 'mslCap', 'mslRange', 'flare'];
-  const CRAFT_UPG = { trainer: ['turn', 'boost'], a10: COMBAT_UPG, ah64: COMBAT_UPG, cl415: ['turn', 'boost', 'water', 'scoop'], v22: ['turn', 'boost', 'cabin'], md500: ['turn', 'boost'], glider: ['turn'] };
+  const CRAFT_UPG = { trainer: ['turn', 'boost', 'armor'], a10: COMBAT_UPG, ah64: COMBAT_UPG, cl415: ['turn', 'boost', 'armor', 'water', 'scoop'], v22: ['turn', 'boost', 'armor', 'cabin'], md500: ['turn', 'boost', 'armor'], glider: ['turn'] };
   // 5단계 항목: 1·2·4·5·6개 (합 18) · 3단계 항목: 2·4·6개 (합 12)
   // 기체 하나 전부: 전투기 114 · 소방기 66 · V-22 54 · 경비행기 · MD 500 36 · 행글라이더 18 (별 최대 141개)
   const UPG_COSTS = { 5: [1, 2, 4, 5, 6], 3: [2, 4, 6] };
@@ -6346,7 +6346,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     drain: () => 1 - 0.11 * ulv('boost'),
     charge: () => 1 + 0.09 * ulv('boost'),
     heat: () => 1 - 0.11 * ulv('gun'),
-    dmg: () => 1 - 0.06 * ulv('armor'),
+    dmg: () => 1 / (1 + 0.08 * ulv('armor')),   // 최대 내구도 +8% = 같은 충격에 깎이는 비율 ÷1.08
     range: () => 1 + 0.06 * ulv('mslRange'),
     tank: () => 1 + 0.08 * ulv('water'),
     scoop: () => 1 + 0.12 * ulv('scoop'),
@@ -7512,7 +7512,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     finishSpawn();
   }
   function finishSpawn() {
-    p.hp = PLAYER_HP; flares = flaresMax(); hurtT = 0;
+    p.hp = PLAYER_HP; flares = flaresMax(); hurtT = 0; p.sinking = false; p.hitCD = 0; p.slopeCD = 0;
     p.yawV = 0; p.pitch = 0; p.roll = 0; p.speed = spec().base; p.vy = 0; p.hover = false; p.water = false; p.takeoffT = 0;
     p.leveling = false; p.rollV = 0; p.pitchV = 0;
     qFromEuler();
@@ -7936,7 +7936,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const s = Math.hypot(solidAt(x + 4, z) - solidAt(x - 4, z), solidAt(x, z + 4) - solidAt(x, z - 4)) / 8;
     return s > 0.46 ? 'slope' : null;   // 약 25° 넘으면 넘어짐
   }
-  const SPOT_MSG = { water: '바다에 내려앉아 추락했습니다!', forest: '숲에 내려앉다 나무에 걸려 추락!', slope: '경사가 너무 급해 기체가 넘어졌습니다!' };
+  const SPOT_MSG = { water: '물에 빠졌습니다!', forest: '숲에 내려앉다 나무에 걸려 추락!', slope: '경사가 너무 급해 기체가 넘어졌습니다!' };
   const SPOT_WARN = { water: '⚠ 아래는 바다 · 착륙 불가', forest: '⚠ 아래는 숲 · 착륙 불가', slope: '⚠ 경사가 급함 · 착륙 불가' };
   const sprayV = new V3();
   const wv = [0, 0, 0];
@@ -7947,10 +7947,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       puff(sprayV, rnd(3) + sx * 1.5, 1 + Math.random() * spd * 0.06, rnd(3), 0xf4f8fb, 0.6, 2.5 + spd * 0.05, 0.55, 0.9, 0.2);
     }
   }
-  function touchDown() {
+  function touchDown(quiet) {
     if (landPh === 1 && landLane && landLane.water && Math.hypot(p.pos.x - landLane.cx, p.pos.z - landLane.cz) < 380) { p.landRoll = true; p.landSink = p.speed * bFwd.y; }
     p.water = true; p.vy = 0; p.pitch = 0.05; p.roll = 0; p.rollV = 0; p.pitchV = 0; p.leveling = false;
     spray(4, p.speed);
+    if (quiet) return;
     sfx.tick(); buzz([30]);
     flash('착수 · 부스트를 누르면 이륙', false, 1.6);
   }
@@ -9702,6 +9703,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       qFromEuler(); bodyAxes();
       return;
     }
+    if (p.ground === 'skid') return updateSkid(dt, turn, climb, boosting);
     if (p.ground === 'rwy') p.speed = Math.min(boosting ? sp.boost : sp.base, p.speed + (boosting ? 13 : 7) * dt);
     else p.speed = Math.max(0, p.speed - (4 + p.speed * 0.12) * dt);   // 착륙 후 제동
     p.yaw += turn * 0.22 * Math.min(1, p.speed / 8) * dt;
@@ -9799,6 +9801,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (p.pos.y > 700 && climb > 0) climb = 0;
 
     const sp = spec();
+    if (p.hitCD > 0) p.hitCD -= dt;
     const d = Math.hypot(p.pos.x, p.pos.z);
     const out = mapId !== 'endless' && d > (mapId === 'city' ? 1450 : mapId === 'metro' ? (metInApt(p.pos.x, p.pos.z) ? 1e9 : MET.out) : MAP_OUT);   // 맵 밖으로 나가면 자동으로 되돌아옴 (강변 도시는 공항 쪽까지)
     // 게이지를 다 쓰면 25%까지 다시 찰 때까지 잠김 (빈 게이지에서 켜졌다 꺼졌다 하며 화면이 떨리는 것 방지)
@@ -9932,13 +9935,6 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (state === 'fly' && !p.water && !p.ground && !sp.wing) {
       if (sp.heli && landPh === 1 && landLane && landLane.pad && p.pos.y < AF.y + 2.3 && Math.hypot(padPos.x - p.pos.x, padPos.z - p.pos.z) < 14) {
         p.pos.y = AF.y + GEAR[craft]; p.vy = 0; p.speed = 0; p.hover = false; p.ground = 'padDone'; p.landSink = -1; landingDone();
-      } else if (!sp.heli && !sp.amphib && !sp.tilt && landPh === 1 && p.pos.y < AF.y + GEAR.a10 + 0.8 && (afUV(p.pos.x, p.pos.z, afQ), Math.abs(afQ.u) < AF.L / 2 + 2 && Math.abs(afQ.v) < AF.W / 2 + 2)) {
-        // 활주로 접지: 너무 빠르거나(부스트) · 가파르거나 · 기울었거나 · 활주로와 어긋나면 실패
-        const align = Math.abs(Math.sin(p.yaw) * AF.ux + Math.cos(p.yaw) * AF.uz);
-        if (p.speed <= sp.base * 1.3 && bFwd.y > -0.2 && bUp.y > 0.85 && align > 0.94) {
-          p.landSink = p.speed * bFwd.y; p.ground = 'roll'; p.pos.y = AF.y + GEAR.a10; p.pitch = 0;
-          sfx.tick(); buzz([30]); flash('접지!', false, 1);
-        } else crash(p.speed > sp.base * 1.3 ? '착륙 실패 · 너무 빠릅니다' : align <= 0.94 ? '착륙 실패 · 활주로 방향으로 내리세요' : '착륙 실패 · 너무 가파릅니다');
       } else if (sp.heli && p.pos.y < solidAt(p.pos.x, p.pos.z) + 2.1) {
         // 헬기 접지: 느리게 수직으로 내려왔고, 바다 · 숲 · 급경사가 아니면 착륙 (막 이륙하는 중이면 통과)
         const bad = p.takeoffT > 0 ? null : heliSpot(p.pos.x, p.pos.z);
@@ -9950,13 +9946,15 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
           p.pos.y = gF + GEAR[craft]; p.vy = 0; p.speed = 0; p.pitch = 0; p.roll = 0; p.yawV = 0;
           p.hover = false; p.autoLand = false; p.ground = 'field';
           sfx.tick(); buzz([30]); flash(kb('착륙 · W 또는 C 로 이륙', '착륙 · 왼쪽 스틱을 올리거나 호버 버튼으로 이륙'), false, 1.6);
-        } else crash(bad && p.speed < 9 ? SPOT_MSG[bad] : p.speed < 15 ? '너무 빠르게 땅에 닿았습니다!' : '추락!');
+        } else if (bad === 'water') sinkCrash(SPOT_MSG.water);
+        else if (bad === 'forest') crash(SPOT_MSG.forest);
+        else if (p.hitCD > 0) heliBounce();
+        else if (durHit((bad ? 25 : 0) + 8 + Math.max(0, p.speed - 9) * 1.5 + Math.max(0, -p.vy - 10) * 3, bad ? '경사가 급해 기체가 미끄러졌습니다' : '너무 거칠게 땅에 닿았습니다')) heliBounce();
       } else if (sp.amphib && p.takeoffT <= 0 && p.pos.y < TOUCH_H && waterAt(p.pos.x, p.pos.z)) {
         // 플로트 착수: 느리게, 얕은 각도로, 날개를 수평으로 내려앉아야 함
-        if (p.speed <= WATER.maxSpd && bFwd.y > -WATER.maxDive && bUp.y > 0.9) touchDown();
-        else crash(p.speed > WATER.maxSpd ? '너무 빠르게 착수했습니다!' : '너무 가파르게 착수했습니다!');
-      } else if (p.pos.y < solidAt(p.pos.x, p.pos.z) + 2) crash(sp.tilt ? '프롭로터가 땅에 부딪혔습니다! · 착륙은 헬기 모드로' : undefined);
-      else if (mapId === 'metro' && (hitM = metHit(p.pos.x, p.pos.y, p.pos.z))) crash(hitM === 'b' ? '건물에 부딪혔습니다!' : hitM === 'w' ? '대관람차에 부딪혔습니다!' : hitM === 'k' ? '열기구에 부딪혔습니다!' : '다리에 부딪혔습니다!');
+        waterTouch();
+      } else if (p.pos.y < solidAt(p.pos.x, p.pos.z) + 2) { if (sp.glider) crash(); else surfHit(sp); }
+      else if (mapId === 'metro' && (hitM = metHit(p.pos.x, p.pos.y, p.pos.z))) objHit(sp, hitM === 'b' ? '건물에 부딪혔습니다!' : hitM === 'w' ? '대관람차에 부딪혔습니다!' : hitM === 'k' ? '열기구에 부딪혔습니다!' : '다리에 부딪혔습니다!');
     }
 
     if (((((attackOn && !foesOn) || (fireOn && fireLive > 0)) && !landPh) || ((rescueOn || drillOn) && landPh !== 2)) && state === 'fly' && finishPending <= 0 && !p.preTO) courseT += dt;
@@ -9991,13 +9989,176 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     plane.quaternion.copy(p.q);
   }
 
-  function crash(msg = '추락!') {
+  // ---------- 내구도: 충돌 · 거친 착지 · 착수 · 활주 ----------
+  // 예전엔 닿으면 바로 추락 → 이제 충격만큼 내구도를 잃고, 다 잃으면 파손(땅 = 폭발, 물 = 침몰). 착륙해도 수리는 안 됨
+  const DUR_K = { trainer: 1.15, cl415: 0.95, a10: 0.7, md500: 1.2, ah64: 0.8, v22: 0.85 };   // 기체별 충격 배율 (작을수록 튼튼)
+  const durN = new V3(), durD = new V3(), durV = new V3();
+  function durHit(raw, msg, sinkIt) {   // 남으면 true · 다 잃으면 파손 처리 후 false
+    if (state !== 'fly') return false;
+    const dmg = Math.max(1, Math.round(raw * (DUR_K[craft] || 1) * (dmod() === 'glass' ? 2 : 1) * upgMul.dmg()));
+    p.hp = Math.max(0, p.hp - dmg); dmgTaken += dmg;
+    if (p.hp <= 0) { if (sinkIt) sinkCrash(msg + ' · 침몰'); else crash(msg + ' · 기체 파손'); return false; }
+    hurtT = 1; addShake(0.12); sfx.hit(); buzz([60, 40, 90]);
+    flash(`${msg} · 내구도 −${dmg}% (남은 ${Math.round(p.hp)}%)`, true, 1.8);
+    if (p.hp <= 35) radio('기체 손상이 심각하다! 위험하다!', '관제', true, 'lowhp', 30);
+    hint('dur', '모든 기체에 <b>내구도</b>가 있습니다 · 부딪히거나 거칠게 내리면 깎이고, 0이 되면 파손 · 착륙해도 수리되지 않습니다');
+    return true;
+  }
+  const gearH = () => GEAR[craft] || GEAR.a10;
+  // 지면 법선 (도시 · 강변 도시는 빌딩 옥상까지 포함한 높이라 빌딩 옆면이면 거의 수평)
+  function terrN(x, z, out) { const e = 3; return out.set(solidAt(x - e, z) - solidAt(x + e, z), 2 * e, solidAt(x, z - e) - solidAt(x, z + e)).normalize(); }
+  function objN(out) {   // 강변 도시 구조물(다리 · 관람차 · 열기구): 비어 있는 쪽이 바깥
+    out.set(0, 0, 0);
+    for (const [a, b, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) if (!metHit(p.pos.x + a * 4, p.pos.y + b * 4, p.pos.z + c * 4)) { out.x += a; out.y += b; out.z += c; }
+    if (out.lengthSq() < 0.01) out.copy(bFwd).negate();
+    return out.normalize();
+  }
+  function velOf(out) {
+    const sp = spec();
+    if (sp.heli) return out.set(Math.sin(p.yaw) * p.speed, p.vy, Math.cos(p.yaw) * p.speed);
+    return out.copy(bFwd).multiplyScalar(p.speed);
+  }
+  // 튕김: 면에 대해 반사 (반발 e) · 속도는 깎이고 면 밖으로 밀려남
+  function bounce(n, e) {
+    const sp = spec();
+    if (sp.heli) return heliBounce(n);
+    durD.copy(bFwd); const dn = durD.dot(n);
+    if (dn < 0) durD.addScaledVector(n, -(1 + e) * dn);
+    durD.addScaledVector(n, 0.12).normalize();
+    if (n.y > 0.5 && durD.y < 0.12) { durD.y = 0.12; durD.normalize(); }
+    p.yaw = Math.atan2(durD.x, durD.z); p.pitch = Math.asin(Math.max(-0.6, Math.min(0.6, durD.y)));
+    p.roll *= 0.3; p.yawV = 0; p.pitchV = 0; p.rollV = 0; p.leveling = false;
+    p.speed = Math.max(sp.base * 0.5, p.speed * 0.6);
+    p.pos.addScaledVector(n, 2.5);
+    if (n.y > 0.5) p.pos.y = Math.max(p.pos.y, solidAt(p.pos.x, p.pos.z) + 2.6);
+    p.hitCD = 0.6;
+    qFromEuler(); bodyAxes(); syncPlane();
+    for (let i = 0; i < 6; i++) puff(p.pos, rnd(4), 1 + Math.random() * 3, rnd(4), 0x9a8a78, 1.5, 6, 0.5, 1.2, 0.5);
+  }
+  function heliBounce(n) {
+    if (!n) n = terrN(p.pos.x, p.pos.z, durN);
+    p.pos.addScaledVector(n, 2.5);
+    p.pos.y = Math.max(p.pos.y, solidAt(p.pos.x, p.pos.z) + (GEAR[craft] || 2) + 1.2);
+    if (n.y < 0.75) { durD.set(Math.sin(p.yaw), 0, Math.cos(p.yaw)); const dn = durD.dot(n); if (dn < 0) { durD.addScaledVector(n, -2 * dn); p.yaw = Math.atan2(durD.x, durD.z); } }
+    p.speed *= 0.3; p.hvF = 0; p.hvS = 0; p.vy = 4; p.yawV = 0; p.hitCD = 0.6;
+    qFromEuler(); bodyAxes(); syncPlane();
+  }
+  // 경비행기 · 소방기 착수: 빠르거나 가파르거나 기울수록 내구도를 잃음 · 남으면 수상 활주, 다 잃으면 침몰
+  function waterTouch() {
+    const over = Math.max(0, p.speed - WATER.maxSpd), dive = Math.max(0, -bFwd.y - WATER.maxDive), tilt = Math.max(0, 0.9 - bUp.y);
+    const raw = over * 1.6 + dive * 230 + tilt * 140;
+    const hurt = raw > 0.5;
+    if (hurt && !durHit(raw, over * 1.6 >= dive * 230 ? '너무 빠르게 착수' : '너무 가파르게 착수', true)) return;
+    p.speed = Math.min(p.speed, WATER.maxSpd);
+    touchDown(hurt);
+  }
+  // 고정익이 땅 · 물에 닿음
+  function surfHit(sp) {
+    const x = p.pos.x, z = p.pos.z;
+    if (waterAt(x, z)) { if (sp.amphib) { if (p.pos.y < TOUCH_H) waterTouch(); return; } return sinkCrash('물에 빠졌습니다!'); }
+    if (treeNear(x, z, 5)) return crash('숲에 내려앉다 나무에 부딪혔습니다! · 기체 파손');
+    terrN(x, z, durN);
+    if (p.hitCD > 0) return bounce(durN, 0.2);
+    const V = p.speed, vn = Math.max(0, -V * bFwd.dot(durN)), lvl = bUp.dot(durN), city = mapId === 'city' || mapId === 'metro';
+    if (durN.y < 0.75) {   // 벽 · 절벽 · 빌딩 옆면
+      if (durHit(8 + vn * 2.6, city ? '건물에 부딪혔습니다' : '산비탈에 부딪혔습니다')) bounce(durN, 0.3);
+      return;
+    }
+    if (sp.amphib) {   // 수상기는 땅에 내릴 수 없음: 튕겨 나옴
+      if (durHit(5 + vn * 4 + Math.max(0, V - 20) * 0.3, '땅에 닿았습니다 · 수상기는 물 위에만')) bounce(durN, 0.35);
+      return;
+    }
+    const fast = Math.max(0, V - sp.base * 1.3);
+    if (vn < 3.5 && lvl > 0.85 && fast === 0) return groundTouch(vn, false);
+    if (vn < 9 && lvl > 0.6) { if (durHit(Math.max(3, (vn - 3.5) * 6) + fast * 1.2 + Math.max(0, 0.85 - lvl) * 120, '거칠게 착지')) groundTouch(vn, true); return; }
+    if (durHit(10 + Math.max(0, vn - 9) * 4 + fast * 0.8 + Math.max(0, 0.6 - lvl) * 60, '땅에 부딪혀 튕겨 나갔습니다')) bounce(durN, 0.3);
+  }
+  function objHit(sp, msg) {
+    if (sp.glider) return crash(msg);
+    objN(durN);
+    if (p.hitCD > 0) return bounce(durN, 0.2);
+    const vn = Math.max(0, -velOf(durV).dot(durN));
+    if (durHit(8 + vn * 2.6, msg.replace(/!$/, ''))) bounce(durN, 0.3);
+  }
+  function groundTouch(vn, hurt) {
+    p.ground = 'skid'; p.landSink = -vn; p.vy = 0; p.pitch = 0; p.pitchV = 0; p.rollV = 0; p.leveling = false;
+    p.pos.y = solidAt(p.pos.x, p.pos.z) + gearH(); p.slopeCD = 0.5;
+    if (!hurt) { sfx.tick(); buzz([30]); flash(landPh === 1 ? '접지!' : kb('접지 · Shift/Space 부스트로 가속해 이륙', '접지 · B 부스트로 가속해 이륙'), false, 1.4); }
+    hint('skid', '아무 땅에나 내려 활주할 수 있습니다 · <b>숲</b>에 들어가면 파손, <b>물</b>에 닿으면 침몰, 급경사는 내구도 손상 · 부스트로 가속해 이륙');
+  }
+  // 육상 활주 (활주로 밖 포함): 지형을 따라 달리며 제동 · 부스트로 가속해 이륙
+  function updateSkid(dt, turn, climb, boosting) {
+    const sp = spec(), VRc = craft === 'v22' ? 36 : VR;
+    if (sp.heli) { if (p.speed < 9) { p.ground = 'field'; p.speed = 0; } else p.speed -= 12 * dt; }
+    // 부스트 키 = 스로틀 (게이지가 비어도 기본 추력으로 가속) · 놓으면 제동
+    if (keys.boost) p.speed = Math.min(boosting ? sp.boost : sp.base, p.speed + (boosting ? 13 : 9) * dt);
+    else p.speed = Math.max(0, p.speed - (4 + p.speed * 0.12) * dt);
+    p.yaw += turn * 0.3 * Math.min(1, p.speed / 8) * dt;
+    const sx = Math.sin(p.yaw), sz = Math.cos(p.yaw), step = p.speed * dt;
+    const nx = p.pos.x + sx * step, nz = p.pos.z + sz * step;
+    const h0 = solidAt(p.pos.x, p.pos.z), h1 = solidAt(nx, nz), gA = (solidAt(p.pos.x + sx * 3, p.pos.z + sz * 3) - h0) / 3;
+    if (step > 0) {
+      if (waterAt(nx, nz) && h1 < 0.4) { p.pos.x = nx; p.pos.z = nz; return sinkCrash('활주하다 물에 빠졌습니다!'); }
+      if (treeNear(nx, nz, 4)) return crash('활주하다 숲에 부딪혔습니다! · 기체 파손');
+      if ((mapId === 'metro' && metHit(nx, p.pos.y, nz)) || gA > 1.2) {   // 벽 · 절벽: 멈춰 섬
+        const v = p.speed; p.speed = 0;
+        if (v > 2) durHit(10 + v * 1.5, mapId === 'metro' || mapId === 'city' ? '활주 중 건물에 부딪혔습니다' : '활주 중 절벽에 부딪혔습니다');
+      } else {
+        if (Math.abs(gA) > 0.27 && p.speed > 3 && (p.slopeCD -= dt) <= 0) {
+          p.slopeCD = 0.6;
+          if (!durHit(Math.min(45, (Math.abs(gA) - 0.27) * 70 * Math.min(1.5, p.speed / 25)), '급경사 · 기체 손상')) return;
+        }
+        p.pos.x = nx; p.pos.z = nz;
+        if (h1 < h0 - 2.5) {   // 낭떠러지 · 옥상 끝: 다시 공중으로
+          p.ground = null; p.takeoffT = 0; p.pitch = -0.05; qFromEuler(); bodyAxes();
+          flash('땅이 끊겼습니다!', true, 0.8); return;
+        }
+      }
+    }
+    const h = solidAt(p.pos.x, p.pos.z);
+    p.pos.y = h + gearH(); p.vy = 0;
+    const pT = Math.atan((solidAt(p.pos.x + sx * 3, p.pos.z + sz * 3) - solidAt(p.pos.x - sx * 3, p.pos.z - sz * 3)) / 6);
+    const rT = -Math.atan((solidAt(p.pos.x + sz * 2.5, p.pos.z - sx * 2.5) - solidAt(p.pos.x - sz * 2.5, p.pos.z + sx * 2.5)) / 5);
+    p.pitch += (pT - p.pitch) * Math.min(1, dt * 8); p.roll += (rT - p.roll) * Math.min(1, dt * 8);
+    if (p.speed >= VRc && climb > 0.3) liftOff();
+    else if (p.speed < 2) {
+      const onRwy = landPh === 1 && landLane && !landLane.pad && !landLane.water && mapId !== 'endless' && mapId !== 'metro' && mapId !== 'city' && (afUV(p.pos.x, p.pos.z, afQ), Math.abs(afQ.u) < AF.L / 2 + 2 && Math.abs(afQ.v) < AF.W / 2 + 2);
+      if (onRwy) landingDone();
+      else if (msgT <= 0.05) flash(landPh === 1 ? '활주로 위에 멈춰야 착륙으로 인정 · 부스트로 다시 이륙' : kb(`정지 · 부스트로 가속, ${kmh(VRc)} km/h에서 ↑로 이륙`, `정지 · B로 가속, ${kmh(VRc)} km/h에서 스틱을 당겨 이륙`), false, 0.6);
+    } else if (p.speed >= VRc && msgT <= 0.05) flash(kb('↑ 기수를 들어 이륙!', '스틱을 당겨 이륙!'), false, 0.5);
+    if (p.speed > 4 && Math.random() < dt * 10) puff(new V3(0, -gearH() + 0.3, -1).applyQuaternion(p.q).add(p.pos), rnd(2), 0.5, rnd(2), 0xc8bca8, 1.5, 4, 0.35, 0.8, 0.3);
+    qFromEuler(); bodyAxes();
+  }
+  // 침몰: 폭발 없이 물보라 → 기수부터 천천히 가라앉음 (카메라는 그 자리)
+  function sinkCrash(msg) {
+    if (craft === 'wingsuit') return wingCrash(msg, false);
+    crash(msg, true);
+  }
+  function updateSink(dt) {
+    const S = p.sinking; S.t += dt;
+    S.v = Math.max(0, S.v - S.v * 1.8 * dt);
+    plane.position.addScaledVector(S.f, S.v * dt);
+    plane.position.y = Math.min(plane.position.y, 1.2) - dt * (0.4 + S.t * 1.1);
+    S.p += (-0.55 - S.p) * Math.min(1, dt * 0.7); S.r += (0.35 - S.r) * Math.min(1, dt * 0.5);
+    plane.quaternion.setFromEuler(eul.set(-S.p, S.yaw, S.r, 'YXZ'));
+    if (Math.random() < dt * 14) { durV.set(plane.position.x + rnd(4), 0.2, plane.position.z + rnd(4)); puff(durV, rnd(1), 0.8 + Math.random(), rnd(1), 0xf4f8fb, 0.6, 2.2, 0.6, 0.8, 0.1); }
+    if (plane.position.y < -14) plane.visible = false;
+  }
+  function crash(msg = '추락!', sink = false) {
     if (craft === 'wingsuit') return wingCrash(msg, true);
     state = 'crash'; crashT = 2.0; crashes++; addScore(-150);
     p.ground = null; p.autoLand = false; p.hovPend = false; p.preTO = false;   // 땅 위에서 격추돼도 공중에서 재출발
     tank = 0; dropOn = false;
     radio(pick(['이글 1, 응답하라! 이글 1…', '신호가 끊겼다. 이글 1, 들리나?']), '관제', true, 'down', 0);
     clearSams();
+    p.sinking = false;
+    if (sink) {   // 물에 빠짐: 폭발 대신 물보라 + 침몰
+      crashT = 3.0;
+      p.sinking = { t: 0, v: Math.min(p.speed, 30) * 0.5, f: new V3(Math.sin(p.yaw), 0, Math.cos(p.yaw)), yaw: p.yaw, p: p.pitch, r: p.roll };
+      for (let i = 0; i < 18; i++) puff(p.pos, rnd(10), 2 + Math.random() * 10, rnd(10), 0xf4f8fb, 1.2, 9, 0.75, 1.3, 0.4);
+      sfx.hit(); flash(msg, true, 2.0); buzz([80, 60, 80]); dmgT = 0;
+      return;
+    }
     plane.visible = false;
     const arr = boomGeo.attributes.position.array;
     boomVel.length = 0;
@@ -11221,9 +11382,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     $('tankWrap').hidden = craft !== 'cl415' && craft !== 'v22';
     if (craft === 'v22') { $('tankFill').style.width = (nac * 100).toFixed(0) + '%'; $('tankLabel').textContent = `나셀 ${Math.round(nac * 90)}° · ${nac >= 0.5 ? '헬기' : '비행기'} 모드${nacT > nac ? ' · 세우는 중' : nacT < nac ? ' · 눕히는 중' : ''}`; }
     if (craft === 'cl415') { $('tankFill').style.width = (tank / upgMul.tank() * 100).toFixed(0) + '%'; $('tankLabel').textContent = `물탱크 ${Math.round(tank / upgMul.tank() * 100)}%${dropOn ? ' · 투하 중' : ''}`; }
-    $('hpWrap').hidden = !attackOn;
-    if (attackOn) {
-      $('hpLabel').textContent = `기체 ${Math.round(p.hp)}% · 플레어 ${flares}`;
+    const hpOn = !spec().glider && !spec().wing;
+    $('hpWrap').hidden = !hpOn;
+    if (hpOn) {
+      $('hpLabel').textContent = attackOn ? `기체 ${Math.round(p.hp)}% · 플레어 ${flares}` : `내구도 ${Math.round(p.hp)}%`;
       const hf = $('hpFill'); hf.style.width = p.hp + '%';
       hf.className = p.hp < 35 ? 'low' : p.hp < 65 ? 'mid' : '';
     }
@@ -12169,6 +12331,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       Object.assign(keys, saved);
     } else if (state === 'crash') {
       crashT -= dt;
+      if (p.sinking) updateSink(dt);
       const lim = crashLimit();
       if (crashT <= 0 && craft === 'wingsuit') { wingStart(); state = 'fly'; }
       else if (crashT <= 0 && lim && crashes > lim) failMission('추락 한도를 넘었습니다', `이 임무는 ${lim}번까지만 추락해도 다시 출발할 수 있습니다.`);
@@ -12196,6 +12359,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
           for (const t of tanks) if (t.sam || t.ftr || t.heli) { t.lockT = 0; t.cool = Math.max(t.cool, t.sam ? 3 : 5); if (t.heli) t.rktCool = Math.max(t.rktCool, 5); }   // 재출발 직후 몇 초는 발사 안 함
           plane.visible = true; syncPlane(); snapCamera();
         } else spawnAt(next);
+        p.hp = PLAYER_HP; p.sinking = false; p.hitCD = 0; p.slopeCD = 0; plane.visible = true; syncPlane();
         state = 'fly';
         const left = lim ? lim - crashes : -1;
         flash(left < 0 ? '재출발' : left === 0 ? '재출발 · 마지막 기회!' : `재출발 · 남은 기회 ${left}번`, left === 0, left < 0 ? 1 : 1.6);
