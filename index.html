@@ -2601,10 +2601,18 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   };  function setRingCourse(pts, R = RING_R, loop = true) {
     ringN = pts.length; ringR = R; ringLoop = loop;
     for (let i = 0; i < ringN; i++) { rings[i].position.copy(pts[i]); rings[i].scale.setScalar(R / RING_R); }
+    // 링 방향 = 들어오는 방향과 나가는 방향의 이등분 (꺾이는 코너에서도 비스듬히 보여 납작한 선이 되지 않음)
+    // 첫 링(순환 아님)은 나가는 방향, 마지막 링은 들어오는 방향 · 점에 dir(V3)이 있으면 그 방향을 그대로 씀 (관문 · 구름다리 아래 등)
+    const dIn = new V3(), dOut = new V3(), dB = new V3();
     for (let i = 0; i < ringN; i++) {
-      // 링은 다음 링을 향함. 순환하지 않는 코스의 마지막 링은 들어오는 방향을 향함
-      if (loop || i < ringN - 1) rings[i].lookAt(rings[(i + 1) % ringN].position);
-      else { const pr = rings[i - 1].position, cur = rings[i].position; rings[i].lookAt(cur.x * 2 - pr.x, cur.y * 2 - pr.y, cur.z * 2 - pr.z); }
+      const cur = pts[i];
+      const hasIn = loop || i > 0, hasOut = loop || i < ringN - 1;
+      if (hasIn) dIn.subVectors(cur, pts[(i - 1 + ringN) % ringN]).normalize(); else dIn.set(0, 0, 0);
+      if (hasOut) dOut.subVectors(pts[(i + 1) % ringN], cur).normalize(); else dOut.set(0, 0, 0);
+      if (cur.dir) dB.copy(cur.dir).normalize();
+      else { dB.addVectors(dIn, dOut); if (dB.lengthSq() < 1e-4) dB.copy(hasOut ? dOut : dIn); dB.normalize(); }
+      if (dB.lengthSq() < 1e-4) dB.set(0, 0, 1);
+      rings[i].lookAt(cur.x + dB.x, cur.y + dB.y, cur.z + dB.z);
     }
     for (let i = ringN; i < MAX_RINGS; i++) rings[i].visible = false;
   }
