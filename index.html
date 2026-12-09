@@ -10096,16 +10096,24 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     // 부스트 키 = 스로틀 (게이지가 비어도 기본 추력으로 가속) · 놓으면 제동
     if (keys.boost) p.speed = Math.min(boosting ? sp.boost : sp.base, p.speed + (boosting ? 13 : 9) * dt);
     else p.speed = Math.max(0, p.speed - (4 + p.speed * 0.12) * dt);
-    p.yaw += turn * 0.3 * Math.min(1, p.speed / 8) * dt;
+    p.yaw += turn * 0.3 * Math.max(0.6, Math.min(1, p.speed / 8)) * dt;   // 멈춰 있어도 제자리에서 방향은 틀 수 있게 (지상 조향)
     const sx = Math.sin(p.yaw), sz = Math.cos(p.yaw), step = p.speed * dt;
     const nx = p.pos.x + sx * step, nz = p.pos.z + sz * step;
     const h0 = solidAt(p.pos.x, p.pos.z), h1 = solidAt(nx, nz), gA = (solidAt(p.pos.x + sx * 3, p.pos.z + sz * 3) - h0) / 3;
     if (step > 0) {
       if (waterAt(nx, nz) && h1 < 0.4) { p.pos.x = nx; p.pos.z = nz; return sinkCrash('활주하다 물에 빠졌습니다!'); }
       if (treeNear(nx, nz, 4)) return crash('활주하다 숲에 부딪혔습니다! · 기체 파손');
-      if ((mapId === 'metro' && metHit(nx, p.pos.y, nz)) || gA > 1.2) {   // 벽 · 절벽: 멈춰 섬
-        const v = p.speed; p.speed = 0;
-        if (v > 2) durHit(wallDmg(v), mapId === 'metro' || mapId === 'city' ? '활주 중 건물에 부딪혔습니다' : '활주 중 절벽에 부딪혔습니다');
+      if ((mapId === 'metro' && metHit(nx, p.pos.y, nz)) || gA > 1.2) {   // 벽 · 절벽: 벽에서 반사돼 튕겨 나옴 (틈에 끼지 않게 밀어냄)
+        const v = p.speed, e = 3, x = p.pos.x, z = p.pos.z;
+        let wx = solidAt(x - e, z) - solidAt(x + e, z), wz = solidAt(x, z - e) - solidAt(x, z + e), wl = Math.hypot(wx, wz);
+        if (wl < 0.5) { wx = -sx; wz = -sz; wl = 1; }
+        wx /= wl; wz /= wl;
+        let dx = sx, dz = sz; const dn = dx * wx + dz * wz;
+        if (dn < 0) { dx -= 2 * dn * wx; dz -= 2 * dn * wz; }
+        if (Math.abs(dx * wx + dz * wz) < 0.3) { dx += wx * 0.5; dz += wz * 0.5; }   // 정면이면 벽 반대쪽으로 확실히 돌림
+        p.yaw = Math.atan2(dx, dz); p.speed = Math.min(v * 0.3, 8);
+        p.pos.x += wx * 1.5 - sx * 1.5; p.pos.z += wz * 1.5 - sz * 1.5;
+        if (v > 2 && !durHit(wallDmg(v), mapId === 'metro' || mapId === 'city' ? '활주 중 건물에 부딪혔습니다' : '활주 중 절벽에 부딪혔습니다')) return;
       } else {
         if (Math.abs(gA) > 0.27 && p.speed > 3 && (p.slopeCD -= dt) <= 0) {
           p.slopeCD = 0.6;
@@ -10120,8 +10128,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     }
     const h = solidAt(p.pos.x, p.pos.z);
     p.pos.y = h + gearH(); p.vy = 0;
-    const pT = Math.atan((solidAt(p.pos.x + sx * 3, p.pos.z + sz * 3) - solidAt(p.pos.x - sx * 3, p.pos.z - sz * 3)) / 6);
-    const rT = -Math.atan((solidAt(p.pos.x + sz * 2.5, p.pos.z - sx * 2.5) - solidAt(p.pos.x - sz * 2.5, p.pos.z + sx * 2.5)) / 5);
+    // 자세는 바로 밑 지형 기울기만 (옆 빌딩 옥상 · 절벽 높이가 섞이지 않게 차이를 ±1.5 m로 자름)
+    const dH = (a, b) => Math.max(-1.5, Math.min(1.5, a - h)) - Math.max(-1.5, Math.min(1.5, b - h));
+    const pT = Math.atan(dH(solidAt(p.pos.x + sx * 3, p.pos.z + sz * 3), solidAt(p.pos.x - sx * 3, p.pos.z - sz * 3)) / 6);
+    const rT = -Math.atan(dH(solidAt(p.pos.x + sz * 2.5, p.pos.z - sx * 2.5), solidAt(p.pos.x - sz * 2.5, p.pos.z + sx * 2.5)) / 5);
     p.pitch += (pT - p.pitch) * Math.min(1, dt * 8); p.roll += (rT - p.roll) * Math.min(1, dt * 8);
     if (p.speed >= VRc && climb > 0.3) liftOff();
     else if (p.speed < 2) {
