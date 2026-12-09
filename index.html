@@ -6155,6 +6155,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const MISSION_TOD = { sunset: ['f3', 'r3', 'i2s', 'i5', 'i8', 'i7f', 'c5', 'c7', 'i9', 'n2', 'i6'], night: ['f6', 'r6', 'r7', 'i2w', 'i7w', 'h1', 'i8e', 'c2s', 'c9', 'c6w', 'c8', 'c6'] };
   const todOf = m => m.free ? null : MISSION_TOD.sunset.includes(m.id) ? 'sunset' : MISSION_TOD.night.includes(m.id) ? 'night' : 'day';
   const TOD_NAME = { day: '낮', sunset: '석양', night: '야간' };
+  // 강변 도시 빌딩 슬라롬 (기본 도시 고정 배치): 기울어진 빌딩 옆 골목 → 관문 빌딩 아래 → 대관람차 바퀴 안(축 위쪽) → 쌍둥이 타워 구름다리 아래
+  function metSlalom() {
+    return [[-880, 70, -2080], [-880, 85, -1829], [-880, 100, -1650], [-450, 80, -1650], [165, 80, -1650], [480, 90, -1650], [420, 130, -650],
+      [300, 99, 330], [50.6, 98.6, 330], [-110, 100, 330], [200, 140, 900], [550, 150, 1880], [550, 150, 2145], [550, 150, 2420]].map(([x, y, z]) => new V3(x, y, z));
+  }
   const MISSIONS = [
     { id: 'i1', ch: '비행 면허', map: 'island', type: 'rings', craft: 'trainer', waterStart: true, name: '면허 1 · 기초 비행', desc: '물 위에서 이륙해 곧게 날며 링 몇 개를 지난 뒤, 큰 링을 따라 섬 위를 완만하게 돌며 납니다.', pts: () => lic1Course(), startRun: true, R: 20, loop: false },
     { id: 'i3', ch: '비행 면허', map: 'island', type: 'rings', craft: 'trainer', land: true, name: '면허 2 · 섬 일주', desc: '링 12개로 섬을 한 바퀴 돈 뒤, 부표 구역에 물 위로 내려앉습니다. 통과하면 A-10이 열립니다.', pts: () => ringPos.island, R: 14, loop: true },
@@ -6230,6 +6235,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       waves: [
         { units: () => [...tanksCity.slice(8, 16), ...samsCity.slice(2, 4)], left: 2, flash: '적 반격 개시!', msg: '나머지 광장의 적이 움직인다! SAM 2대 추가, 빌딩을 방패로 써라.' },
       ], t2: 380, t3: 255 },
+    // 강변 도시 (면허 2 통과 시 열림 · 셋은 서로 독립)
+    { id: 'mt1', ch: '강변 도시', branch: 'metro', map: 'metro', type: 'rings', name: '빌딩 슬라롬', desc: '기울어진 빌딩 옆 골목을 지나 교차로에서 꺾고, 관문 빌딩 아래 → 대관람차 바퀴 안 → 쌍둥이 타워 구름다리 아래로. 링 14개가 빌딩 숲을 스치듯 이어집니다. 벽을 긁으면 내구도가 깎입니다.', pts: metSlalom, R: 13, loop: false, p2: 1.25, p3: 1.1 },
+    { id: 'mt2', ch: '강변 도시', branch: 'metro', map: 'metro', type: 'rescue', craft: 'md500', name: '옥상 고립자', desc: '고층 빌딩 세 곳에 불이 나 사람들이 옥상 헬리패드로 대피했습니다. 소방본부 옥상 헬기장에서 MD 500으로 출동해, 연기 기둥을 피해 옥상마다 내려앉아 태운 뒤 돌아오세요.', lz: { roof: true, n: 3, people: 3 }, t2: 380, t3: 240 },
+    { id: 'mt3', ch: '강변 도시', branch: 'metro', map: 'metro', type: 'fire', craft: 'cl415', waterStart: true, name: '고층 화재', desc: '도심 빌딩 옥상 세 곳에 불이 났습니다. 강을 달리며 물을 퍼 담고, 빌딩 사이로 낮게 들어가 옥상에 쏟으세요. 불은 옆 빌딩 옥상으로 옮겨붙고, 7곳까지 늘어나면 실패.', fires: { roof: true, n: 3, spread: 80, failAt: 7 }, t2: 330, t3: 210 },
   ];
   // 미션에서 고를 수 있는 기체 (null = 자유). 전투 미션은 A-10 또는 아파치
   const missionCraft = m => m.craft ? [m.craft] : m.type === 'attack' ? ['a10', 'ah64'] : null;   // 소방 수상기 · V-22는 비무장이라 전투 미션 불가
@@ -6245,6 +6254,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     // 이미 별을 딴 미션은 (중간에 새 미션이 끼어도) 계속 열림
     if ((m.craft === 'ah64' || m.craft === 'v22') && !ahOpen() && starsOf(m.id) === 0) return false;   // 아파치 전용 미션은 아파치를 연 뒤에
     if (starsOf(m.id) > 0) return true;
+    if (m.branch === 'metro') return a10Open();   // 강변 도시: 셋 다 면허 2 통과 시 함께 열림
     // 갈래 미션(산불)은 갈래 안에서만 이어지고 첫 미션은 면허 2 통과 시. 본줄기는 갈래를 건너뛰고 이어짐
     const prev = MISSIONS.slice(0, i).reverse().find(q => (q.branch || null) === (m.branch || null));
     return prev ? starsOf(prev.id) > 0 : m.branch === 'rescue' ? ahOpen() : m.branch === 'heli' ? true : m.branch ? a10Open() : true;
@@ -6255,8 +6265,9 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     { id: 'fire', name: '소방', icon: '🔥', note: '소방 수상기로 바다에서 물을 퍼 담아 산불을 끕니다. 비무장.' },
     { id: 'rescue', name: '구조', icon: '🆘', note: 'V-22 틸트로터로 고립된 사람을 태워 기지로 데려옵니다. 비무장.' },
     { id: 'combat', name: '전투', icon: '🎯', note: 'A-10 · 아파치로 섬 · 도시 · 바다의 적을 상대합니다.' },
+    { id: 'metro', name: '강변 도시', icon: '🏙', note: '큰 강과 빌딩숲의 랜드마크 사이를 누비는 링 · 옥상 구조 · 고층 화재 미션. 서로 독립이라 아무거나 먼저 해도 됩니다.' },
   ];
-  const catOf = m => m.branch === 'fire' ? 'fire' : m.branch === 'rescue' ? 'rescue' : m.ch === '비행 면허' || m.ch === '헬기 면허' || m.ch === '윙수트' ? 'lic' : 'combat';
+  const catOf = m => m.branch === 'metro' ? 'metro' : m.branch === 'fire' ? 'fire' : m.branch === 'rescue' ? 'rescue' : m.ch === '비행 면허' || m.ch === '헬기 면허' || m.ch === '윙수트' ? 'lic' : 'combat';
   const catOpen = c => c === 'lic' || (c === 'rescue' ? ahOpen() : a10Open());
   const catLock = c => c === 'rescue' ? (a10Open() ? `🔒 별 ${AH_NEED}개` : '🔒 면허 2 통과') : '🔒 면허 2 통과';
   let mcat = null;
@@ -7200,7 +7211,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   function radioStart(m) {
     if (!m) return;
     if (m.type === 'rescue') { radio(RADIO_RF[m.id] || '구조 요청 접수. 연막이 피어오르는 노란 원에 내려앉아 생존자를 태워라.', '구조본부', false, 'start', 0, 1.2); return; }
-    if (m.type === 'fire') { radio(RADIO_RF[m.id] || '산불 신고 접수. 바다에서 물을 퍼 담아 불길을 잡아라.', '산림청', false, 'start', 0, 1.2); return; }
+    if (m.type === 'fire') { radio(RADIO_RF[m.id] || (m.map === 'metro' ? '도심 고층 화재 신고 접수. 강에서 물을 퍼 담아 옥상 불길을 잡아라.' : '산불 신고 접수. 바다에서 물을 퍼 담아 불길을 잡아라.'), m.map === 'metro' ? '소방본부' : '산림청', false, 'start', 0, 1.2); return; }
     if (m.type === 'drill') { radio('헬기 면허 시험이다. 화면에 나오는 과제를 차례로 수행하라.', '교관', false, 'start', 0, 1.2); return; }
     if (m.wing) { radio('점퍼, 발판 끝에 섰다. 카운트다운이 끝나면 뛰어내려 링을 따라 활강하라. 신호가 나오면 즉시 낙하산을 펴라.', '지상 요원', false, 'start', 0, 1.2); return; }
     if (m.type === 'rings') { radio(m.craft === 'trainer' ? '면허 시험이다. 링을 순서대로 통과하라.' : '코스가 열렸다. 링을 따라 비행하라.', '관제', false, 'start', 0, 1.2); return; }
@@ -7440,8 +7451,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (mission && mission.wing) return wingSpawn(i);
     if (runMode() === 'attack') return spawnAttack();
     if (runMode() === 'fire') return spawnFire();
-    if (runMode() === 'rescue') { p.pos.set(padPos.x, AF.y + 60, padPos.z); p.yaw = 0; nac = nacT = 1; return finishSpawn(); }
-    if (runMode() === 'drill') { p.pos.set(padPos.x, AF.y + 60, padPos.z); p.yaw = 0; return finishSpawn(); }
+    if (runMode() === 'rescue') { p.pos.set(padPos.x, padPos.y + 60, padPos.z); p.yaw = 0; nac = nacT = 1; return finishSpawn(); }
+    if (runMode() === 'drill') { p.pos.set(padPos.x, padPos.y + 60, padPos.z); p.yaw = 0; return finishSpawn(); }
     if (runMode() === 'free') return spawnEndless();
     // 링 i의 정면 축 위, 링과 같은 높이에서 출발: 수평 비행만으로 링 중앙에 들어감
     const ring = rings[i % ringN], target = ring.position;
@@ -7549,6 +7560,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     marks.forEach(el => (el.hidden = true));
   }
   function resetCourse() {
+    padPos.copy(mission && mission.map === 'metro' && MET.pads && MET.pads[0] ? MET.pads[0] : AF_PAD);   // 강변 도시: 소방본부 옥상 헬기장
     next = 0; courseT = 0; crashes = 0; waveIdx = 0; travel = 0;
     gulls.reset();
     kills = 0; shots = 0; hits = 0; heat = 0; overheat = false;
@@ -7762,8 +7774,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (m.type === 'fire') {
       if (m.fires.base) hint('base', '불길이 <b>비행장 300 m 안</b>까지 번지면 실패 · 화살표는 <b>기지에 가장 가까운 불</b>을 가리킵니다 · 왼쪽 위에 불길과 기지 사이 거리', true);
       if (m.fires.smoke) hint('smoke', '불 가까이 낮게 들어가면 연기로 앞이 거의 안 보입니다 · 고도계를 보며 산에 부딪히지 않게', true);
-      hint('scoop', kb('바다 위를 <kbd>Shift</kbd>/<kbd>Space</kbd> 부스트로 <b>빠르게 달리면</b> 물을 퍼 담습니다 · 왼쪽 아래 <b>물탱크</b> 게이지 · 날다가 물이 없으면 바다에 내려앉아 다시 담으세요',
-        '바다 위를 <kbd>B</kbd> 부스트로 <b>빠르게 달리면</b> 물을 퍼 담습니다 · 왼쪽 아래 <b>물탱크</b> 게이지 · 날다가 물이 없으면 바다에 내려앉아 다시 담으세요'), true);
+      hint('scoop', kb(`${seaW()} 위를 <kbd>Shift</kbd>/<kbd>Space</kbd> 부스트로 <b>빠르게 달리면</b> 물을 퍼 담습니다 · 왼쪽 아래 <b>물탱크</b> 게이지 · 날다가 물이 없으면 ${seaW()}에 내려앉아 다시 담으세요`,
+        `${seaW()} 위를 <kbd>B</kbd> 부스트로 <b>빠르게 달리면</b> 물을 퍼 담습니다 · 왼쪽 아래 <b>물탱크</b> 게이지 · 날다가 물이 없으면 ${seaW()}에 내려앉아 다시 담으세요`), true);
       hint('drop', kb('불 위를 <b>100 m 아래</b>로 낮게 지나며 <kbd>F</kbd>(또는 클릭)를 누르고 있으면 물을 쏟습니다 · 물은 앞으로 조금 날아가 떨어지니 불 바로 앞에서 · 높을수록 흩어집니다',
         '불 위를 <b>100 m 아래</b>로 낮게 지나며 <kbd>투하</kbd> 버튼을 누르고 있으면 물을 쏟습니다 · 물은 앞으로 조금 날아가 떨어지니 불 바로 앞에서 · 높을수록 흩어집니다'));
       return;
@@ -7898,6 +7910,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const FLOAT_H = 2.08;                       // 물 위에 떠 있을 때 기체 중심 높이 (플로트가 반쯤 잠김)
   const TOUCH_H = 2.45;                       // 플로트 바닥이 수면에 닿는 높이
   const WATER = { maxSpd: 64, maxDive: 0.45, lift: 50 };   // 착수 허용 속도 · 강하각(sin) · 이륙 속도
+  const seaW = () => mapId === 'metro' ? '강' : '바다';   // 안내 문구: 물을 담는 곳
   const waterAt = (x, z) => mapId !== 'city' && (mapId === 'endless' ? heightE(x, z) : mapId === 'metro' ? metH(x, z) : height(x, z)) < -0.3;
   // 숲 밀도 0..1 (헬기 착륙 판정): 섬 = 지형 만들 때 계산한 격자, 무한 = 같은 식을 그 자리에서
   function forestVal(x, z) {
@@ -8007,7 +8020,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (on) {
       const amt = Math.min(tank, dt / 1.3);   // 만수를 약 1.3초에 다 쏟음
       tank -= amt;
-      const h = Math.max(1, p.pos.y - groundAt(p.pos.x, p.pos.z));
+      const h = Math.max(1, p.pos.y - solidAt(p.pos.x, p.pos.z));
       const tf = Math.sqrt(2 * h / 9.8) * 1.15, hv = p.speed * (1 - Math.exp(-1.6 * tf)) / 1.6;
       const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
       dropQ.push({ t: tf, x: p.pos.x + fx * hv, z: p.pos.z + fz * hv, amt, h });
@@ -8016,7 +8029,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         dropV.set(rnd(1.4), -2.5, rnd(2.5) - 0.8).applyQuaternion(p.q).add(p.pos);
         puff(dropV, fx * p.speed * 0.8 + rnd(5), -6 - Math.random() * 4, fz * p.speed * 0.8 + rnd(5), 0xe6f1fa, 1.6, 8 + h * 0.1, 0.75, tf * 1.4 + 0.6, -32);
       }
-      if (tank <= 0) flash('물탱크가 비었습니다 · 바다에 내려앉아 다시 담으세요', false, 1.8);
+      if (tank <= 0) flash(`물탱크가 비었습니다 · ${seaW()}에 내려앉아 다시 담으세요`, false, 1.8);
     }
     for (let i = dropQ.length - 1; i >= 0; i--) {
       const d = dropQ[i];
@@ -8027,12 +8040,13 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }
   // 물이 땅에 닿음: 낮게 쏟을수록 좁고 세게, 높을수록 넓고 약하게 (60 m 아래면 온전히, 170 m 위에선 다 흩어짐)
   function waterHit(d) {
-    const R = 22 + d.h * 0.15, eff = Math.max(0, Math.min(1, (170 - d.h) / 110)), gy = groundAt(d.x, d.z);
+    const R = 22 + d.h * 0.15, eff = Math.max(0, Math.min(1, (170 - d.h) / 110)), gy = solidAt(d.x, d.z);
     let hit = false;
     for (const f of fires) {
       if (f.out) continue;
       const dd = Math.hypot(f.x - d.x, f.z - d.z);
       if (dd > R + f.r) continue;
+      if (f.roof && Math.abs(gy - f.y) > 14) continue;   // 옥상 불: 옥상에 떨어진 물만 (옆 길바닥은 소용없음)
       f.hp -= d.amt * 2.3 * eff * Math.max(0.25, 1 - Math.max(0, dd - f.r) / R);
       f.wetT = 2; hit = true;
     }
@@ -8117,7 +8131,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     for (const z of lineBurn) U[n++].set(z[0], z[1], z[2], 1);
     for (const f of fires) {
       if (n >= 24) break;
-      if (f.bld) continue;
+      if (f.bld || f.roof) continue;
       if (f.line) { const a = f.line.adv; U[n++].set(f.line.sx + lineW.x * (a / 2 - 15), f.line.sz + lineW.z * (a / 2 - 15), 42 + a / 2, 1); continue; }   // 지나온 자리까지 탄 숲
       if (!f.out) f.burnR = Math.min(f.burnMax, f.burnR + dt * 0.9);
       U[n++].set(f.x, f.z, f.burnR, 1);
@@ -8157,8 +8171,50 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     }
     return true;
   }
+  // 강변 도시 고층 화재: 옥상 후보 = 가운데가 가장 높은 직사각 옥상 (지상 60~200 m, 한 변 24 m 넘게) · 랜드마크 타워 주변 도심
+  let roofCand = null;
+  function roofFireCandidates() {
+    if (roofCand) return roofCand;
+    const seen = new Set(), C = MET.tower || { x: 0, z: 0 };
+    roofCand = [];
+    for (const list of metLots.values()) for (const b of list) {
+      if (b.r) continue;
+      const key = b.x0 + ',' + b.z0; if (seen.has(key)) continue; seen.add(key);
+      const hx = (b.x1 - b.x0) / 2, hz = (b.z1 - b.z0) / 2, x = b.x0 + hx, z = b.z0 + hz, ht = b.top - MET.land;
+      if (hx < 12 || hz < 12 || ht < 60 || ht > 200) continue;
+      if (Math.abs(metTop(x, z) - b.top) > 0.5 || Math.abs(metTop(x + hx * 0.7, z + hz * 0.7) - b.top) > 0.5 || Math.abs(metTop(x - hx * 0.7, z - hz * 0.7) - b.top) > 0.5) continue;
+      const d = Math.hypot(x - C.x, z - C.z);
+      if (d > 1100) continue;
+      roofCand.push({ x, z, y: b.top, hx, hz, d, burn: false });
+    }
+    return roofCand;
+  }
+  function addRoofFire(c, hp) {
+    const f = addFire(c.x, c.z, hp);
+    if (!f) return null;
+    c.burn = true; f.roof = c; f.r = Math.min(c.hx, c.hz) * 0.9; f.y = c.y;
+    f.offs.forEach((o, k) => { o.x = k === 0 ? 0 : rnd(c.hx * 1.5); o.z = k === 0 ? 0 : rnd(c.hz * 1.5); o.y = c.y; });
+    return f;
+  }
+  function roofSpread(f) {
+    const near = roofFireCandidates().filter(c => !c.burn && Math.hypot(c.x - f.x, c.z - f.z) > 50 && Math.hypot(c.x - f.x, c.z - f.z) < 230);
+    if (!near.length) { f.spreadT = Infinity; return; }
+    const nf = addRoofFire(near[Math.floor(Math.random() * near.length)], 0.55);
+    if (nf) { flash('🔥 불이 옆 빌딩 옥상으로 옮겨붙었습니다!', true, 1.6); radio(pick(['불길이 옆 빌딩으로 번졌다! 서둘러라.', '불티가 날려 옆 건물에 옮겨붙었다!']), '소방본부', true, 'spread', 15); }
+  }
   function fireSetup(m) {
     fireClear();
+    if (m.fires.roof) {   // 옥상 불: 도심 가운데 쪽부터, 서로 200 m 넘게 떨어진 곳
+      const list = roofFireCandidates().slice().sort((a, b) => a.d + Math.random() * 250 - (b.d + Math.random() * 250));
+      burnBase = 0; fireN0 = m.fires.n;
+      for (const c of list) {
+        if (fires.length >= m.fires.n) break;
+        if (fires.some(f => Math.hypot(f.x - c.x, f.z - c.z) < 200)) continue;
+        addRoofFire(c, 1);
+      }
+      fireLive = fires.length; fireDoneT = 0;
+      return;
+    }
     if (m.fires.line && lineSetup(m.fires)) { fireLive = fires.length; fireDoneT = 0; lineLeft = m.fires.line.limit; return; }
     const F = m.fires, sa = F.sector * Math.PI / 180, sep = F.sep || 240;
     const angD = c => Math.abs(Math.atan2(Math.sin(c.a - sa), Math.cos(c.a - sa)));
@@ -8204,6 +8260,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   function fireClear() {
     lineBurn.length = 0; lineLeft = 1e9;
     fires.length = 0; fireLive = 0; fireDoneT = 0; treeU.burnN.value = 0;
+    if (roofCand) roofCand.forEach(c => (c.burn = false));
     for (const B of AFB) { B.dur = 1; B.warn = 0; B.mats.forEach(q => q.m.color.copy(q.c)); }
     firePool.forEach(P => (P.g.visible = false));
   }
@@ -8221,6 +8278,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const nearBld = f => { let b = null, bd = 1e9; for (const B of AFB) { const d = Math.hypot(B.x - f.x, B.z - f.z); if (d < bd) { bd = d; b = B; } } return b; };
   const spreadTarget = f => mission.fires.base ? (mission.fires.bld ? nearBld(f) : AF) : hazOn ? (lzs[f.lz] && !lzs[f.lz].done ? lzs[f.lz] : null) : null;
   function spreadFrom(f) {
+    if (f.roof) return roofSpread(f);
     const tw = spreadTarget(f);
     if (hazOn && !tw) { f.spreadT = Infinity; return; }
     if (tw && tw.dur !== undefined && Math.hypot(tw.x - f.x, tw.z - f.z) < 150) {   // 숲 불이 건물에 닿음: 끈 건물엔 다시 불, 타는 건물은 불길이 거세짐
@@ -8359,7 +8417,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (F.guard && baseD < F.guard) { failMission('불길이 비행장을 덮쳤습니다', '기지에 가장 가까운 불부터 끊어 내세요.'); return; }
     if (F.base && baseD < (F.guard || 0) + 220) radio(F.bld ? '숲 불이 건물 쪽으로 다가온다! 건물에 닿기 전에 끊어라!' : '불길이 비행장 쪽으로 다가온다! 기지 쪽 불부터 막아라!', '관제', true, 'basewarn', 30);
     if (!fireOn) return;
-    if (F.failAt && live >= F.failAt) { failMission('산불이 걷잡을 수 없이 번졌습니다', '큰 불부터, 낮게 날아 불 바로 앞에서 한 번에 쏟으세요.'); return; }
+    if (F.failAt && live >= F.failAt) { failMission(F.roof ? '불이 도심에 걷잡을 수 없이 번졌습니다' : '산불이 걷잡을 수 없이 번졌습니다', '큰 불부터, 낮게 날아 불 바로 앞에서 한 번에 쏟으세요.'); return; }
     if (live === 0 && !landPh) {
       if (!fireDoneT) { fireDoneT = 1.6; flash('모든 불을 껐습니다!', false, 1.6); radio('불길이 모두 잡혔다. 훌륭하다!', '산림청', false, 'allout', 0); }
       else if ((fireDoneT -= dt) <= 0.001) { fireDoneT = 0.001; finishFire(); }
@@ -8922,6 +8980,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     }
     return seaCand;
   }
+  function roofLzCandidates() {
+    return (MET.pads || []).filter(q => q !== MET.pads[0] && q.y - MET.land < 300 && q.pr >= 12)
+      .map(q => ({ x: q.x, z: q.z, y: q.y, r: q.r, pr: q.pr, h: q.y, d: Math.hypot(q.x - padPos.x, q.z - padPos.z), a: Math.atan2(q.x - padPos.x, q.z - padPos.z) }));
+  }
   function lzCandidates() {
     if (lzCand) return lzCand;
     lzCand = [];
@@ -8941,13 +9003,13 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     rescueClear();
     const F = m.lz, sa = F.sector * Math.PI / 180;
     const angD = c => Math.abs(Math.atan2(Math.sin(c.a - sa), Math.cos(c.a - sa)));
-    const all = F.sea ? seaCandidates() : lzCandidates();
-    let list = all.filter(c => c.d >= F.dist[0] && c.d <= F.dist[1]).sort((a, b) => angD(a) - angD(b));
+    const all = F.roof ? roofLzCandidates() : F.sea ? seaCandidates() : lzCandidates();
+    let list = F.roof ? all.slice().sort((a, b) => a.d - b.d) : all.filter(c => c.d >= F.dist[0] && c.d <= F.dist[1]).sort((a, b) => angD(a) - angD(b));
     const pick = [];
     if (F.high) { const h = list.filter(c => c.h >= F.high)[0] || all.filter(c => c.h >= F.high).sort((a, b) => angD(a) - angD(b))[0]; if (h) pick.push(h); }
     for (const c of list.concat(all.slice().sort((a, b) => angD(a) - angD(b)))) {
       if (pick.length >= F.n) break;
-      if (pick.some(q => Math.hypot(q.x - c.x, q.z - c.z) < 700)) continue;
+      if (pick.some(q => Math.hypot(q.x - c.x, q.z - c.z) < (F.roof ? 300 : 700))) continue;
       pick.push(c);
     }
     // 방문 순서: 기지에서 가까운 곳부터 차례로 (가장 가까운 다음 지점)
@@ -8957,16 +9019,19 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       pick.forEach((c, i) => { const d = Math.hypot(c.x - cx, c.z - cz); if (d < bd) { bd = d; bi = i; } });
       const c = pick.splice(bi, 1)[0];
       const n = F.people || 3;
-      const L = { x: c.x, z: c.z, y: F.sea ? 0 : groundAt(c.x, c.z), pool: lzs.length, done: false, sea: !!F.sea, n, left: n, hoist: 0, hidden: !!F.search, ax: c.x, az: c.z };
+      const L = { x: c.x, z: c.z, y: F.sea ? 0 : F.roof ? c.y : groundAt(c.x, c.z), roof: F.roof ? c : null, pool: lzs.length, done: false, sea: !!F.sea, n, left: n, hoist: 0, hidden: !!F.search, ax: c.x, az: c.z };
       if (F.search) { const a = Math.random() * Math.PI * 2, r = F.search * (0.35 + Math.random() * 0.4); L.ax = c.x + Math.sin(a) * r; L.az = c.z + Math.cos(a) * r; }   // 수색 구역 한가운데는 실제 위치에서 조금 벗어나 있음
       const P = lzPool[L.pool];
       P.g.position.set(c.x, 0, c.z); P.g.visible = true; P.ring.visible = !L.hidden; P.ring.position.y = L.y + 0.6;
       P.raft.visible = L.sea; P.raft.position.y = 0.2;
-      P.beacon.visible = !L.hidden; P.beacon.position.set(L.sea ? 2.4 : LZ_R, L.y + 2.5, 0);
+      const lr = L.roof ? L.roof.pr : LZ_R;   // 옥상: 헬리패드 크기에 맞춘 원
+      P.ring.scale.setScalar(lr / LZ_R);
+      P.beacon.visible = !L.hidden; P.beacon.position.set(L.sea ? 2.4 : lr, L.y + 2.5, 0);
+      if (L.roof) { const a = Math.random() * Math.PI * 2; L.fire = { x: c.x + Math.sin(a) * (c.r + 4), y: c.y - 10, z: c.z + Math.cos(a) * (c.r + 4), t: 0 }; }
       P.people.forEach((q, k) => {
         let x, z, y;
         if (L.sea) { const a = k * 2.6 + 0.4; x = Math.cos(a) * 0.75; z = Math.sin(a) * 0.75; y = -0.5; }   // 보트 안에 앉은 듯 허리까지
-        else { const a = k * 1.05 + 0.6, r = LZ_R * (0.62 + 0.22 * (k % 2)); x = Math.cos(a) * r; z = Math.sin(a) * r; y = groundAt(c.x + x, c.z + z); }
+        else { const a = k * 1.05 + 0.6, r = lr * (0.62 + 0.22 * (k % 2)); x = Math.cos(a) * r; z = Math.sin(a) * r; y = L.roof ? L.y : groundAt(c.x + x, c.z + z); }
         q.userData.home = { x, y, z };
         q.position.set(x, y, z); q.rotation.set(0, 0, 0);
         q.visible = k < Math.min(n, LZ_FIG);
@@ -9026,6 +9091,13 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       }
     }
     // 신호등 깜빡임: 낮엔 작게, 밤엔 크게
+    for (let i = lzIdx; i < lzs.length; i++) {   // 옥상 구조: 빌딩 위층이 타며 검은 연기 기둥 (보기만 · 피해 없음)
+      const Fi = lzs[i].fire;
+      if (!Fi || (Fi.t -= dt) > 0) continue;
+      Fi.t = 0.2;
+      puff(lzSmokeP.set(Fi.x + rnd(6), Fi.y, Fi.z + rnd(6)), rnd(2) + 2, 8 + Math.random() * 4, rnd(2), 0x34302d, 9, 46, 0.72, 20, 14);
+      for (let k = 0; k < 2; k++) puff(lzSmokeP.set(Fi.x + rnd(7), Fi.y - 4 + Math.random() * 6, Fi.z + rnd(7)), rnd(1.5), 4 + Math.random() * 3, rnd(1.5), k ? 0xffb040 : 0xff6a1a, 4, 9, 0.95, 0.9, 3);
+    }
     const bs = (tod === 'night' ? 26 : tod === 'sunset' ? 13 : 7) * (0.7 + 0.3 * Math.sin(now * 0.012));
     for (let i = lzIdx; i < lzs.length; i++) { const B = lzPool[lzs[i].pool].beacon; B.visible = !lzs[i].hidden; B.scale.setScalar(bs); }
     P.ring.material.opacity = 0.65 + 0.3 * Math.sin(now * 0.006);
@@ -9111,13 +9183,13 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
           if (!rOpen) continue;   // 문이 열릴 때까지 램프 앞에서 기다림
           boardOne(L);
           const shown = P.people.filter(m => m.visible).length;
-          if (L.left >= shown) { const h = q.userData.home, x = h.x * 1.3, z = h.z * 1.3; q.position.set(x, groundAt(L.x + x, L.z + z), z); }
+          if (L.left >= shown) { const h = q.userData.home, x = h.x * 1.3, z = h.z * 1.3; q.position.set(x, L.roof ? L.y : groundAt(L.x + x, L.z + z), z); }
           else q.visible = false;
           continue;
         }
         const st = Math.min(dd, 4.5 * dt);
         q.position.x += dx / dd * st; q.position.z += dz / dd * st;
-        q.position.y = groundAt(L.x + q.position.x, L.z + q.position.z);
+        q.position.y = L.roof ? L.y : groundAt(L.x + q.position.x, L.z + q.position.z);
         q.rotation.y = Math.atan2(dx, dz);
       }
       if (msgT <= 0.05) flash(`구조 중… ${L.n - L.left} / ${L.n}명 탑승${cap < 999 ? ` · 기내 ${cabin}/${cap}` : ''}`, false, 0.5);
@@ -9612,7 +9684,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const VR = 39;                              // A-10 이륙 속도 (약 140 km/h)
   const kmh = v => Math.round(v * 3.6 / 10) * 10;
   // 섬 전투 미션(폭격기 추격 제외)은 비행장 활주로 · 헬리패드에서 출발
-  const takeoffStart = m => !!m && m.map === 'island' && ((m.type === 'attack' && !m.noTO) || m.type === 'rescue' || m.type === 'drill');
+  const takeoffStart = m => !!m && ((m.map === 'island' && ((m.type === 'attack' && !m.noTO) || m.type === 'rescue' || m.type === 'drill')) || (m.map === 'metro' && m.type === 'rescue'));
   // 비행장에서 첫 표적까지 더 날아가는 시간 (예전 출발점은 표적에서 약 600 m) → 별 기준 시간에 더함
   function ferryT(m) {
     if (!takeoffStart(m) || m.type !== 'attack') return 0;
@@ -9624,6 +9696,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   let landLane = null, gateIdx = 0, landFinT = 0;
   const afPos = (u, v, out = new V3()) => out.set(AF.x + AF.ux * u + AF.vx * v, AF.y, AF.z + AF.uz * u + AF.vz * v);
   const padPos = afPos(AF.padU, AF.padV);
+  const AF_PAD = padPos.clone();   // 섬 기지 헬리패드 · 강변 도시 미션은 옥상 헬기장으로 바꿔 씀 (padPos.y = 패드 높이)
   // 진입 안내 게이트 (점수와 무관, 따라 내려오면 활강각이 맞음)
   const gates = [0, 1, 2].map(() => {
     const m = new THREE.Mesh(new THREE.TorusGeometry(15, 0.7, 8, 40), new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.55, depthWrite: false }));
@@ -9669,7 +9742,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       for (const t of tanks) if (t.alive) { cx += t.x; cz += t.z; n++; }
       if (m.type === 'rescue' && lzs[0]) { cx = lzs[0].x; cz = lzs[0].z; n = 1; }
       const dir = n && (cx / n - AF.x) * AF.ux + (cz / n - AF.z) * AF.uz < 0 ? -1 : 1;
-      if (vtol()) { p.pos.copy(padPos); p.pos.y = AF.y + GEAR[craft]; p.ground = 'pad'; if (craft === 'ah64') models.ah64.userData.body.rotation.x = AH_TILT; else if (craft === 'v22') nac = nacT = 1; }
+      if (vtol()) { p.pos.copy(padPos); p.pos.y = padPos.y + GEAR[craft]; p.ground = 'pad'; if (craft === 'ah64') models.ah64.userData.body.rotation.x = AH_TILT; else if (craft === 'v22') nac = nacT = 1; }
       else { afPos(-dir * (AF.L / 2 - 22), 0, p.pos); p.pos.y = AF.y + GEAR.a10; p.ground = 'rwy'; }
       p.yaw = Math.atan2(AF.ux * dir, AF.uz * dir);
       if (!(m.drill === 'tut')) hint(vtol() ? 'padTO' : 'rwyTO', vtol()
@@ -9726,8 +9799,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   function startLanding() {
     landPh = 1; gateIdx = 0; p.landRoll = false; p.landSink = undefined;
     if (vtol()) {
-      if (craft === 'v22' && rescueOn) { landLane = { pad: true, x: padPos.x, y: AF.y, z: padPos.z, gates: [] }; flash('전원 구조 · 기지 헬리패드로 귀환하세요', false, 2.4); radio('생존자 전원 탑승 확인. 기지로 귀환하라.', '구조본부', false, 'rtb', 0, 0.6); return; }
-      landLane = { pad: true, x: padPos.x, y: AF.y, z: padPos.z, gates: [] };
+      if (craft === 'v22' && rescueOn) { landLane = { pad: true, x: padPos.x, y: padPos.y, z: padPos.z, gates: [] }; flash('전원 구조 · 기지 헬리패드로 귀환하세요', false, 2.4); radio('생존자 전원 탑승 확인. 기지로 귀환하라.', '구조본부', false, 'rtb', 0, 0.6); return; }
+      landLane = { pad: true, x: padPos.x, y: padPos.y, z: padPos.z, gates: [] };
       flash('임무 완료 · 헬리패드로 귀환하세요', false, 2.4);
       hint('padLand', kb('헬리패드 위에서 <kbd>C</kbd> 호버링하면 천천히 내려앉습니다', '헬리패드 위에서 <kbd>호버</kbd> 버튼을 누르면 천천히 내려앉습니다'), true);
     } else {
@@ -9791,7 +9864,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   function spawnApproach() {
     const L = landLane, g = L.gates[0];
     if (g) { p.pos.set(g.x, g.y, g.z); p.yaw = Math.atan2(L.dx, L.dz); gateIdx = 0; landLane.gates.forEach((q, i) => (gates[i].visible = true)); }
-    else { const a = Math.atan2(padPos.x - AF.x, padPos.z - AF.z); p.pos.set(padPos.x + Math.sin(a) * 300, AF.y + 60, padPos.z + Math.cos(a) * 300); p.yaw = a + Math.PI; }
+    else { const a = Math.atan2(padPos.x - AF.x, padPos.z - AF.z); p.pos.set(padPos.x + Math.sin(a) * 300, padPos.y + 60, padPos.z + Math.cos(a) * 300); p.yaw = a + Math.PI; }
     p.water = false; p.ground = null; p.landRoll = false;
   }
 
@@ -9933,8 +10006,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     // 랜딩기어: 지상 · 이륙 직후 · 착륙 진입 중에만 내림
     models.a10.userData.gear.visible = !!p.ground || p.takeoffT > 0.8 || (landPh === 1 && Math.hypot(p.pos.x - AF.x, p.pos.z - AF.z) < 1800 && p.pos.y - AF.y < 160);
     if (state === 'fly' && !p.water && !p.ground && !sp.wing) {
-      if (sp.heli && landPh === 1 && landLane && landLane.pad && p.pos.y < AF.y + 2.3 && Math.hypot(padPos.x - p.pos.x, padPos.z - p.pos.z) < 14) {
-        p.pos.y = AF.y + GEAR[craft]; p.vy = 0; p.speed = 0; p.hover = false; p.ground = 'padDone'; p.landSink = -1; landingDone();
+      if (sp.heli && landPh === 1 && landLane && landLane.pad && p.pos.y < padPos.y + 2.3 && Math.hypot(padPos.x - p.pos.x, padPos.z - p.pos.z) < 14) {
+        p.pos.y = padPos.y + GEAR[craft]; p.vy = 0; p.speed = 0; p.hover = false; p.ground = 'padDone'; p.landSink = -1; landingDone();
       } else if (sp.heli && p.pos.y < solidAt(p.pos.x, p.pos.z) + 2.1) {
         // 헬기 접지: 느리게 수직으로 내려왔고, 바다 · 숲 · 급경사가 아니면 착륙 (막 이륙하는 중이면 통과)
         const bad = p.takeoffT > 0 ? null : heliSpot(p.pos.x, p.pos.z);
@@ -11444,7 +11517,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     }
     if (rescueOn && !landPh && lzs[lzIdx]) {
       const L = lzs[lzIdx];
-      if (ferry) { tgt = hudV.set(padPos.x, AF.y + 10, padPos.z); tgtL = '🏥 '; }
+      if (ferry) { tgt = hudV.set(padPos.x, padPos.y + 10, padPos.z); tgtL = '🏥 '; }
       else if (L.hidden) { tgt = hudV.set(L.ax, groundAt(L.ax, L.az) + 10, L.az); tgtL = '🔍 '; }
       else { tgt = hudV.set(L.x, L.y + 10, L.z); tgtL = L.sea ? '🛟 ' : '🆘 '; }
     }
@@ -11507,7 +11580,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (mapId !== m.map || (m.map === 'metro' && metSeed !== metSeedWant)) selectMap(m.map);
     $('bTitle').textContent = m.name;
     $('bDesc').textContent = (briefDaily ? `⚡ 오늘의 도전 「${DAILY_MODS[briefDaily.mod].name}」: ${DAILY_MODS[briefDaily.mod].desc} · 점수 ×${DAILY_MODS[briefDaily.mod].mul}. ` : '')
-      + (m.free ? '자유 비행 · ' : m.wing ? '🪂 윙수트 BASE 점프 · ' : m.type === 'rings' ? '링 미션 · ' : m.type === 'fire' ? '산불 진화 · ' : m.type === 'rescue' ? '구조 수송 · ' : m.type === 'drill' ? '헬기 면허 · ' : '전투 미션 · ') + (m.waterStart ? '🛫 물 위에서 이륙 · ' : m.type === 'rescue' || m.type === 'drill' ? '🛫 헬리패드에서 수직 이륙 · ' : takeoffStart(m) ? '🛫 비행장에서 이륙 · ' : '') + (m.land ? '🛬 임무 후 착륙 · ' : '') + (crashLimit(m) ? `💥 추락 ${crashLimit(m)}번까지 재출발 · ` : '') + m.desc;
+      + (m.free ? '자유 비행 · ' : m.wing ? '🪂 윙수트 BASE 점프 · ' : m.type === 'rings' ? '링 미션 · ' : m.type === 'fire' ? (m.map === 'metro' ? '도심 화재 · ' : '산불 진화 · ') : m.type === 'rescue' ? '구조 수송 · ' : m.type === 'drill' ? '헬기 면허 · ' : '전투 미션 · ') + (m.waterStart ? '🛫 물 위에서 이륙 · ' : m.type === 'rescue' || m.type === 'drill' ? '🛫 헬리패드에서 수직 이륙 · ' : takeoffStart(m) ? '🛫 비행장에서 이륙 · ' : '') + (m.land ? '🛬 임무 후 착륙 · ' : '') + (crashLimit(m) ? `💥 추락 ${crashLimit(m)}번까지 재출발 · ` : '') + m.desc;
     const fixed = missionCraft(m);
     if (fixed && !fixed.includes(craft)) selectCraft(fixed[0]);
     else if (!fixed && !craftOpen(craft)) selectCraft(craftOpen('a10') ? 'a10' : 'trainer');
@@ -11551,7 +11624,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       return;
     }
     const par = parOf(m);
-    const goal = m.drill === 'tut' ? `연습 ${m.nSteps}단계를 차례로 (한 단계에 조작 하나씩)` : m.type === 'drill' ? `과제 ${m.nSteps}개를 차례로 (호버링 · 평행이동 · 착륙 · 재출발 · 헬리패드 귀환)` : m.type === 'rescue' ? (m.lz.sea ? `구명보트 ${m.lz.n}척에서 모두 끌어올린 뒤 헬리패드로 귀환` : m.lz.search ? `수색 구역 ${m.lz.n}곳에서 조난자를 찾아 태운 뒤 헬리패드로 귀환` : m.lz.evac ? `주민 ${m.lz.people}명을 모두 기지로 이송` : `구조 지점 ${m.lz.n}곳에 착륙해 태운 뒤 헬리패드로 귀환`) + ` · 총 ${m.lz.n * (m.lz.people || 3)}명 · V-22 정원 ${cabCapV()}명` + (m.fires ? ' · 불길이 구조 지점에 닿으면 실패' : '') : (m.land ? (spec().amphib ? '착수 구역에 내려앉기까지 · ' : '기지 착륙까지 · ') : '') + (m.type === 'rings' ? '링을 모두 통과' : m.type === 'fire' ? `불을 모두 끄기${m.fires.base ? ' (불길이 비행장에 닿으면 실패)' : m.fires.failAt ? ` (${m.fires.failAt}곳으로 번지면 실패)` : ''}` : m.waves ? `증원까지 모두 격파 (${m.waves.length + 1}단계)` : m.id === 'i8' ? '폭격 전에 격추' : m.air ? '적기 모두 격추' : '표적 모두 격파');
+    const goal = m.drill === 'tut' ? `연습 ${m.nSteps}단계를 차례로 (한 단계에 조작 하나씩)` : m.type === 'drill' ? `과제 ${m.nSteps}개를 차례로 (호버링 · 평행이동 · 착륙 · 재출발 · 헬리패드 귀환)` : m.type === 'rescue' ? (m.lz.sea ? `구명보트 ${m.lz.n}척에서 모두 끌어올린 뒤 헬리패드로 귀환` : m.lz.search ? `수색 구역 ${m.lz.n}곳에서 조난자를 찾아 태운 뒤 헬리패드로 귀환` : m.lz.evac ? `주민 ${m.lz.people}명을 모두 기지로 이송` : `구조 지점 ${m.lz.n}곳에 착륙해 태운 뒤 헬리패드로 귀환`) + ` · 총 ${m.lz.n * (m.lz.people || 3)}명 · ${m.craft === 'v22' ? ` · V-22 정원 ${cabCapV()}명` : ''}` + (m.fires ? ' · 불길이 구조 지점에 닿으면 실패' : '') : (m.land ? (spec().amphib ? '착수 구역에 내려앉기까지 · ' : '기지 착륙까지 · ') : '') + (m.type === 'rings' ? '링을 모두 통과' : m.type === 'fire' ? `불을 모두 끄기${m.fires.base ? ' (불길이 비행장에 닿으면 실패)' : m.fires.failAt ? ` (${m.fires.failAt}곳으로 번지면 실패)` : ''}` : m.waves ? `증원까지 모두 격파 (${m.waves.length + 1}단계)` : m.id === 'i8' ? '폭격 전에 격추' : m.air ? '적기 모두 격추' : '표적 모두 격파');
     const pr = progress[m.id];
     $('bStars').innerHTML =
       `<div><b>★</b>${goal}</div>` +
