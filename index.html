@@ -217,7 +217,9 @@
   .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   button.primary, button.ghost { font: inherit; font-weight: 700; font-size: 17px; border-radius: 10px; padding: 11px 24px; cursor: pointer; }
   button.primary { background: var(--accent); color: var(--accent-ink); border: 0; }
-  button.ghost { background: transparent; color: var(--ink); border: 2px solid rgba(255,255,255,.35); }
+  a.ghost { font: inherit; font-weight: 700; font-size: 17px; border-radius: 10px; padding: 11px 24px; cursor: pointer; text-decoration: none; display: inline-block; }
+  a.ghost:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  button.ghost, a.ghost { background: transparent; color: var(--ink); border: 2px solid rgba(255,255,255,.35); }
   button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
   .touch { position: fixed; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); display: none; gap: 10px; }
   .touch.left { left: calc(16px + env(safe-area-inset-left, 0px)); }
@@ -405,6 +407,7 @@
       <button class="ghost" id="achBtn">업적 <small id="achMenuCount" style="opacity:.75"></small></button>
       <button class="ghost setOpen">환경설정</button>
       <button class="ghost fsToggle fsLabel">전체화면</button>
+      <a class="ghost moreGames" href="https://flying-brains.github.io/webhosting/">More Games</a>
     </div>
   </div>
 </div>
